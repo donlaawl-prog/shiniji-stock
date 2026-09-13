@@ -6,6 +6,7 @@
 <title>Shiniji Stock — คลังวัตถุดิบ</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
   :root {
     --bg: #ffffff;
@@ -60,6 +61,34 @@
     display: flex;
     gap: 8px;
   }
+  .category-row {
+    margin-top: 8px;
+  }
+  .category-row select {
+    width: 100%;
+    border: none;
+    border-radius: 8px;
+    padding: 9px 10px;
+    font-family: inherit;
+    font-size: 14px;
+    background: #fff;
+    color: var(--text);
+  }
+  .export-row {
+    margin-top: 8px;
+  }
+  .export-btn {
+    width: 100%;
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.5);
+    color: #fff;
+    border-radius: 8px;
+    padding: 9px;
+    font-family: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .export-btn:active { background: rgba(255,255,255,0.22); }
   .controls input[type="text"] {
     flex: 1;
     border: none;
@@ -132,6 +161,15 @@
   .item-code {
     font-size: 12px;
     color: var(--text-muted);
+  }
+  .item-cat {
+    display: inline-block;
+    font-size: 10px;
+    color: var(--accent);
+    background: var(--panel);
+    border-radius: 5px;
+    padding: 1px 6px;
+    margin-top: 3px;
   }
   .item-stock {
     text-align: right;
@@ -239,6 +277,14 @@
     <input type="text" id="searchBox" placeholder="ค้นหาชื่อหรือรหัสวัตถุดิบ...">
     <button class="toggle-btn" id="nearParToggle">ใกล้ Par</button>
   </div>
+  <div class="category-row">
+    <select id="categoryFilter">
+      <option value="">ทุกหมวดหมู่</option>
+    </select>
+  </div>
+  <div class="export-row">
+    <button class="export-btn" id="exportBtn">📥 Export เป็น Excel</button>
+  </div>
 </header>
 
 <main>
@@ -266,6 +312,10 @@
       <label>ลิงก์รูปภาพ (image URL)</label>
       <input type="text" id="editImageUrl" placeholder="วางลิงก์รูปจาก Google Drive ที่นี่">
     </div>
+    <div class="field">
+      <label>หมวดหมู่</label>
+      <input type="text" id="editCategory">
+    </div>
 
     <div class="sheet-actions">
       <button class="btn btn-secondary" id="cancelEdit">ยกเลิก</button>
@@ -283,6 +333,7 @@
   let allItems = [];
   let showNearParOnly = false;
   let currentEditCode = null;
+  let categoriesPopulated = false;
 
   function b64(obj) {
     return btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
@@ -308,8 +359,10 @@
 
   function render() {
     const q = document.getElementById('searchBox').value.trim().toLowerCase();
+    const selectedCategory = document.getElementById('categoryFilter').value;
     let items = allItems.filter(it => {
       if (showNearParOnly && !it.near_par) return false;
+      if (selectedCategory && it.category !== selectedCategory) return false;
       if (!q) return true;
       return (it.name || '').toLowerCase().includes(q) || String(it.itemcode).includes(q);
     });
@@ -332,6 +385,7 @@
           <div class="item-info">
             <div class="item-name">${it.name}</div>
             <div class="item-code">${it.itemcode}</div>
+            ${it.category ? `<div class="item-cat">${it.category}</div>` : ''}
           </div>
           <div class="item-stock">
             <div class="stock-qty">${it.current_stock} <span class="stock-unit">${it.issue_unit || ''}</span></div>
@@ -344,6 +398,20 @@
     listArea.querySelectorAll('.item-card').forEach(card => {
       card.addEventListener('click', () => openEdit(card.dataset.code));
     });
+  }
+
+  function populateCategoryFilter() {
+    if (categoriesPopulated) return;
+    const categories = Array.from(new Set(allItems.map(it => it.category).filter(Boolean)));
+    categories.sort((a, b) => a.localeCompare(b, 'th'));
+    const select = document.getElementById('categoryFilter');
+    categories.forEach(cat => {
+      const opt = document.createElement('option');
+      opt.value = cat;
+      opt.textContent = cat;
+      select.appendChild(opt);
+    });
+    categoriesPopulated = true;
   }
 
   function updateSummary() {
@@ -361,6 +429,7 @@
     document.getElementById('editPackSize').value = item.pack_size || 1;
     document.getElementById('editParLevel').value = item.par_level || 0;
     document.getElementById('editImageUrl').value = item.image_url || '';
+    document.getElementById('editCategory').value = item.category || '';
     document.getElementById('editOverlay').classList.add('open');
   }
 
@@ -375,7 +444,8 @@
       purchase_unit: document.getElementById('editPurchaseUnit').value,
       pack_size: document.getElementById('editPackSize').value,
       par_level: document.getElementById('editParLevel').value,
-      image_url: document.getElementById('editImageUrl').value
+      image_url: document.getElementById('editImageUrl').value,
+      category: document.getElementById('editCategory').value
     };
     try {
       const res = await apiGet('updateItemMaster', payload);
@@ -393,6 +463,7 @@
       const data = await apiGet('getStock');
       if (data.error) throw new Error(data.error);
       allItems = data;
+      populateCategoryFilter();
       updateSummary();
       render();
     } catch (e) {
@@ -401,7 +472,36 @@
     }
   }
 
+  function exportExcel() {
+    if (!allItems.length) {
+      showToast('ยังไม่มีข้อมูลให้ export');
+      return;
+    }
+    const rows = allItems.map(it => ({
+      'รหัสวัตถุดิบ': it.itemcode,
+      'ชื่อ': it.name,
+      'หมวดหมู่': it.category,
+      'หน่วยรับเข้า': it.purchase_unit,
+      'หน่วยเบิก': it.issue_unit,
+      'Pack size': it.pack_size,
+      'สต๊อกคงเหลือ': it.current_stock,
+      'Par level': it.par_level,
+      'สถานะ': it.near_par ? 'ใกล้ Par' : 'ปกติ'
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 14 }, { wch: 40 }, { wch: 20 }, { wch: 12 }, { wch: 10 },
+      { wch: 10 }, { wch: 14 }, { wch: 10 }, { wch: 10 }
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Stock');
+    const dateStr = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `shiniji-stock_${dateStr}.xlsx`);
+  }
+
+  document.getElementById('exportBtn').addEventListener('click', exportExcel);
   document.getElementById('searchBox').addEventListener('input', render);
+  document.getElementById('categoryFilter').addEventListener('change', render);
   document.getElementById('nearParToggle').addEventListener('click', function () {
     showNearParOnly = !showNearParOnly;
     this.classList.toggle('active', showNearParOnly);
