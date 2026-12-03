@@ -59,7 +59,7 @@ const SB='https://ewfjxxhpgquyfssillru.supabase.co', KEY='sb_publishable_NqeiBwg
 const H={apikey:KEY,'Content-Type':'application/json'};
 const LOC={store:'สโตร์หลังบ้าน',bar:'สโตร์บาร์',front:'หน้าบ้าน'};
 const DEPT={service:'บริการ',hot:'ครัวร้อน',cold:'ครัวเย็น',bar:'บาร์'};
-let DI=[];let S={pin:localStorage.getItem('st_pin')||'',role:null,bal:[],gr:[],page:'home',loc:'store',q:'',low:false,cat:''};
+let DI=[],FI=[];let S={pin:localStorage.getItem('st_pin')||'',role:null,bal:[],gr:[],page:'home',loc:'store',q:'',low:false,cat:''};
 const $=id=>document.getElementById(id);
 const f0=n=>n==null?'—':Number(n).toLocaleString('th-TH',{maximumFractionDigits:0});
 const f2=n=>n==null?'—':Number(n).toLocaleString('th-TH',{maximumFractionDigits:2});
@@ -83,7 +83,7 @@ async function doLogin(){const p=$('pinIn').value;const role=await login(p);if(!
 async function changePin(){try{await rpc('st_change_pin',{p_role:$('cpRole').value,p_new:$('cpNew').value});if($('cpRole').value===S.role){S.pin=$('cpNew').value;localStorage.setItem('st_pin',S.pin)}toast('เปลี่ยน PIN แล้ว');closeM()}catch(e){toast(e.message)}}
 
 async function load(){
-  [S.bal,S.gr,DI]=await Promise.all([get('st_balance?select=*&order=code'),get('st_moves?select=doc_date,location,vendor,amount,item_code,flag,ref,qty,unit&kind=eq.gr&order=doc_date.desc'),get('st_dept_items?select=*&order=sort')]);
+  [S.bal,S.gr,DI,FI]=await Promise.all([get('st_balance?select=*&order=code'),get('st_moves?select=doc_date,location,vendor,amount,item_code,flag,ref,qty,unit&kind=eq.gr&order=doc_date.desc'),get('st_dept_items?select=*&order=sort'),get('st_front_items?select=*&order=sort')]);
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{S.page=b.dataset.p;document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));render()});
 function render(){['home','stock','req','import'].forEach(p=>$('p-'+p).classList.toggle('hide',p!==S.page));({home:rHome,stock:rStock,req:rReq,import:rImport})[S.page]()}
@@ -151,11 +151,12 @@ async function item(code){
    <div class="row"><select id="eLoc">${Object.entries({...LOC,none:'ไม่อยู่สโตร์'}).map(([k,v])=>`<option value="${k}" ${k===b.location?'selected':''}>${v}</option>`).join('')}</select>
    <input id="eMin" type="number" step="any" placeholder="Par ต่ำสุด" value="${b.par_min??''}"><input id="eMax" type="number" step="any" placeholder="Par สูงสุด" value="${b.par_max??''}"></div>
    ${b.location==='store'?`<div class="chips" style="margin-top:8px">อยู่ในใบเบิก: ${Object.entries(DEPT).map(([k,v])=>`<label class="chip"><input type="checkbox" style="width:auto" class="eDept" value="${k}" ${DI.some(x=>x.dept===k&&x.item_code===code)?'checked':''}> ${v}</label>`).join('')}</div>`:''}
+   <div style="margin-top:8px">นับหน้าบ้าน: ${['cold','hot'].map(st=>{const x=FI.find(y=>y.station===st&&y.item_code===code);return `<div class="row" style="margin-top:4px"><label style="flex:0;white-space:nowrap"><input type="checkbox" style="width:auto" class="eFr" data-st="${st}" ${x?'checked':''}> ${DEPT[st]}</label><input class="eFrU" data-st="${st}" placeholder="หน่วยนับ (เช่น ไม้/ที่) ว่าง=${esc(b.unit)}" value="${esc(x?.count_unit||'')}"><input class="eFrF" data-st="${st}" type="number" step="any" placeholder="1 หน่วย = ? ${esc(b.unit)}" value="${x?.unit_factor??''}"></div>`}).join('')}</div>
    <div class="row" style="margin-top:8px"><input id="eNote" placeholder="หมายเหตุ" value="${esc(b.note||'')}"><button class="btn" style="flex:0" onclick="saveItem('${code}')">บันทึก</button></div>`:''}
   <h3>ความเคลื่อนไหวล่าสุด</h3><table><tr><th>วันที่</th><th>รายการ</th><th class="n">จำนวน</th><th class="n">ราคา/หน่วย</th></tr>
   ${mv.map(x=>`<tr><td>${x.doc_date.slice(5)}</td><td>${K[x.kind]} <span class="mute">${esc(x.ref||'')} ${esc(x.vendor?x.vendor.replace(/บริษัท|จำกัด|\(มหาชน\)/g,'').trim():DEPT[x.dept]||'')}</span>${x.flag?`<div class="warn" style="font-size:12px">⚠ ${esc(x.flag)}</div>`:''}</td><td class="n">${f2(x.qty)} <span class="mute">${esc(x.unit||'')}</span></td><td class="n">${f2(x.unit_price)}</td></tr>`).join('')||'<tr><td colspan=4 class="mute">ยังไม่มี</td></tr>'}</table>`;
 }
-async function saveItem(code){try{for(const cb of document.querySelectorAll('.eDept')){const has=DI.some(x=>x.dept===cb.value&&x.item_code===code);if(cb.checked!==has){let codes=DI.filter(x=>x.dept===cb.value).map(x=>x.item_code);codes=cb.checked?[...codes,code]:codes.filter(c=>c!==code);await rpc('st_set_dept_items',{p_dept:cb.value,p_codes:codes})}}await rpc('st_set_item',{p_code:code,p_location:$('eLoc').value,p_par_min:$('eMin').value===''?null:+$('eMin').value,p_par_max:$('eMax').value===''?null:+$('eMax').value,p_active:null,p_note:$('eNote').value||null});toast('บันทึกแล้ว');closeM();await load();render()}catch(e){toast(e.message)}}
+async function saveItem(code){try{for(const cb of document.querySelectorAll('.eFr')){const st=cb.dataset.st,had=FI.some(y=>y.station===st&&y.item_code===code),u=document.querySelector(`.eFrU[data-st=${st}]`).value,fv=document.querySelector(`.eFrF[data-st=${st}]`).value;if(cb.checked||had)await rpc('st_set_front_item',{p_station:st,p_code:code,p_on:cb.checked,p_unit:u,p_factor:fv===''?null:+fv})}for(const cb of document.querySelectorAll('.eDept')){const has=DI.some(x=>x.dept===cb.value&&x.item_code===code);if(cb.checked!==has){let codes=DI.filter(x=>x.dept===cb.value).map(x=>x.item_code);codes=cb.checked?[...codes,code]:codes.filter(c=>c!==code);await rpc('st_set_dept_items',{p_dept:cb.value,p_codes:codes})}}await rpc('st_set_item',{p_code:code,p_location:$('eLoc').value,p_par_min:$('eMin').value===''?null:+$('eMin').value,p_par_max:$('eMax').value===''?null:+$('eMax').value,p_active:null,p_note:$('eNote').value||null});toast('บันทึกแล้ว');closeM();await load();render()}catch(e){toast(e.message)}}
 
 // ---------- REQUISITION
 async function rReq(){
@@ -168,7 +169,7 @@ async function rReq(){
      <table>${r.st_request_lines.map(l=>{const it=nm(l.item_code);return `<tr><td>${esc(it.name)}<div class="mute">ขอ ${f2(l.qty_req)} ${esc(it.unit)} · คงเหลือ ${it.open_date?f2(it.qty):'?'}</div></td><td class="n">${S.role?`<input class="qty" type="number" step="any" data-line="${l.id}" data-req="${r.id}" value="${l.qty_req}">`:f2(l.qty_req)}</td></tr>`}).join('')}</table>
      ${S.role?`<div class="row" style="margin-top:8px"><input id="by${r.id}" placeholder="ชื่อคนจ่าย"><button class="btn" style="flex:0;white-space:nowrap" onclick="issue(${r.id})">✓ ยืนยันจ่าย</button><button class="btn sec" style="flex:0" onclick="cancelReq(${r.id})">ยกเลิก</button></div>`:''}</div>`).join('')||'<p class="mute">ไม่มีใบรอจ่าย</p>'}
    ${S.role?'':'<p class="mute">ใส่ PIN (มุมขวาบน) เพื่อยืนยันจ่าย</p>'}</div>
-   <div class="card noprint"><h2>🖨️ พิมพ์ใบเบิก / ใบนับ</h2><div class="chips">${Object.entries(DEPT).map(([k,v])=>`<button class="chip" onclick="printForm('req','${k}')">ใบเบิก ${v}</button>`).join('')}<button class="chip" onclick="printForm('count','store')">ใบนับ สโตร์หลังบ้าน</button><button class="chip" onclick="printForm('count','bar')">ใบนับ สโตร์บาร์</button></div></div>
+   <div class="card noprint"><h2>🖨️ พิมพ์ใบเบิก / ใบนับ</h2><div class="chips">${Object.entries(DEPT).map(([k,v])=>`<button class="chip" onclick="printForm('req','${k}')">ใบเบิก ${v}</button>`).join('')}<button class="chip" onclick="printForm('count','store')">ใบนับ สโตร์หลังบ้าน</button><button class="chip" onclick="printForm('count','bar')">ใบนับ สโตร์บาร์</button><button class="chip" onclick="printForm('front','cold')">ใบนับหน้าบ้าน ครัวเย็น</button><button class="chip" onclick="printForm('front','hot')">ใบนับหน้าบ้าน ครัวร้อน</button></div></div>
    <div class="card"><h2>ล่าสุด</h2><table>${done.map(r=>`<tr><td>#${r.id} ${DEPT[r.dept]}</td><td>${r.req_date}</td><td>${r.status==='issued'?'จ่ายแล้ว':'ยกเลิก'} <span class="mute">${esc(r.issued_by||'')}</span></td></tr>`).join('')}</table></div>`;
 }
 async function issue(id){const lines=[...document.querySelectorAll(`input[data-req="${id}"]`)].map(i=>({line_id:+i.dataset.line,qty:+i.value||0}));
@@ -190,12 +191,12 @@ async function saveReq(){const lines=Object.entries(NR).filter(([c,q])=>q>0).map
 
 // ---------- PRINT FORMS
 function printForm(type,key){
-  const rows=type==='req'?deptList(key):S.bal.filter(b=>b.location===key).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||a.code.localeCompare(b.code));
-  const title=type==='req'?`ใบเบิก สโตร์หลังบ้าน · ฝ่าย${DEPT[key]}`:`ใบนับ ${LOC[key]}`;
-  const fid=(type==='req'?'REQ-':'CNT-')+key.toUpperCase();
+  const rows=type==='front'?FI.filter(x=>x.station===key).map(x=>{const b=S.bal.find(y=>y.code===x.item_code);return b&&{...b,unit:x.count_unit||b.unit}}).filter(Boolean):type==='req'?deptList(key):S.bal.filter(b=>b.location===key).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||a.code.localeCompare(b.code));
+  const title=type==='front'?`ใบนับหน้าบ้าน · ${DEPT[key]} (นับทุกคืน)`:type==='req'?`ใบเบิก สโตร์หลังบ้าน · ฝ่าย${DEPT[key]}`:`ใบนับ ${LOC[key]}`;
+  const fid=(type==='req'?'REQ-':type==='front'?'FRT-':'CNT-')+key.toUpperCase();const two=type==='front';
   let n=0;const g={};rows.forEach(b=>(g[b.category||'อื่นๆ']=g[b.category||'อื่นๆ']||[]).push(b));
-  const body=Object.entries(g).map(([c,a])=>`<tr class="cat"><td colspan=4>${esc(c)}</td></tr>`+a.map(b=>`<tr><td class="no">${++n}</td><td>${esc(b.name)}<span class="cd">${b.code}</span></td><td class="u">${esc(b.unit)}</td><td class="box"></td></tr>`).join('')).join('');
-  const extra=Array.from({length:6},()=>`<tr><td class="no">${++n}</td><td style="height:30px"></td><td class="u"></td><td class="box"></td></tr>`).join('');
+  const body=Object.entries(g).map(([c,a])=>`<tr class="cat"><td colspan=${two?5:4}>${esc(c)}</td></tr>`+a.map(b=>`<tr><td class="no">${++n}</td><td>${esc(b.name)}<span class="cd">${b.code}</span></td><td class="u">${esc(b.unit)}</td><td class="box"></td>${two?'<td class="box2"></td>':''}</tr>`).join('')).join('');
+  const extra=Array.from({length:6},()=>`<tr><td class="no">${++n}</td><td style="height:30px"></td><td class="u"></td><td class="box"></td>${two?'<td class="box2"></td>':''}</tr>`).join('');
   const w=window.open('','_blank');w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet"><style>
   @page{size:A4;margin:10mm}body{font-family:Sarabun,sans-serif;font-size:12px;margin:0}
   .hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #000;padding-bottom:4px;margin-bottom:6px}
@@ -203,10 +204,10 @@ function printForm(type,key){
   .meta{font-size:14px;margin:6px 0 8px}.meta span{display:inline-block;border-bottom:1px solid #000;min-width:140px}
   table{width:100%;border-collapse:collapse}td{border:1px solid #000;padding:3px 5px}tr{page-break-inside:avoid}
   .cat td{background:#ddd;font-weight:700}.no{width:28px;text-align:center;font-weight:700}.u{width:52px;text-align:center}
-  .box{width:90px}.cd{color:#666;font-size:10px;margin-left:6px}.ft{margin-top:10px;font-size:13px}
+  .box{width:90px}.box2{width:80px}.cd{color:#666;font-size:10px;margin-left:6px}.ft{margin-top:10px;font-size:13px}
   </style></head><body><div class="hd"><h1>${title}</h1><div class="fid">${fid}</div></div>
   <div class="meta">วันที่ <span></span> &nbsp; ${type==='req'?'ผู้เบิก':'ผู้นับ'} <span></span></div>
-  <table><tr style="font-weight:700"><td class="no">#</td><td>รายการ</td><td class="u">หน่วย</td><td class="box">${type==='req'?'จำนวนเบิก':'จำนวนนับ'}</td></tr>${body}<tr class="cat"><td colspan=4>นอกรายการ (เขียนชื่อ)</td></tr>${extra}</table>
+  <table><tr style="font-weight:700"><td class="no">#</td><td>รายการ</td><td class="u">หน่วย</td><td class="box">${type==='req'?'จำนวนเบิก':two?'เต็ม (หน่วย)':'จำนวนนับ'}</td>${two?'<td class="box2">เศษ (กรัม)</td>':''}</tr>${body}<tr class="cat"><td colspan=${two?5:4}>นอกรายการ (เขียนชื่อ)</td></tr>${extra}</table>
   <div class="ft">เขียนเฉพาะตัวเลขในช่อง · ไม่เบิก/ไม่มี เว้นว่าง · ถ่ายรูปให้เห็นทั้งหน้าและรหัส ${fid} มุมขวาบน</div>
   <script>setTimeout(()=>print(),600)<\/script></body></html>`);w.document.close()}
 

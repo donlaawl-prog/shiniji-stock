@@ -38,12 +38,12 @@ async function lineImage(id: string): Promise<{ b64: string; mime: string }> {
 }
 
 const PROMPT = `This is a photo of a printed stock form from a Japanese restaurant (Thai language).
-Top-right corner has a form ID box: one of REQ-SERVICE, REQ-HOT, REQ-COLD, REQ-BAR, CNT-STORE, CNT-BAR. If none is visible, form_id = null.
-Each table row has: row number (#), item name with a 10-digit item code printed small after the name, unit, and a handwritten number box on the right.
+Top-right corner has a form ID box: one of REQ-SERVICE, REQ-HOT, REQ-COLD, REQ-BAR, CNT-STORE, CNT-BAR, FRT-COLD, FRT-HOT. If none is visible, form_id = null.
+Each table row has: row number (#), item name with a 10-digit item code printed small after the name, unit, and handwritten number box(es) on the right. FRT forms have two boxes: whole units, and leftover grams/partial (put leftover in "partial", as a number in the SAME unit if it is a fraction like 0.5, otherwise grams).
 Read ONLY rows whose number box has a handwritten number. Ignore empty boxes, crossed-out values use the corrected value.
 For handwritten extra rows without a printed code, set code=null and copy the handwritten item name.
 Also read the handwritten date (convert to YYYY-MM-DD, Thai Buddhist years minus 543) and the person's name if written.
-Return JSON: {"form_id":string|null,"date":string|null,"by":string|null,"rows":[{"no":int,"code":string|null,"name":string,"qty":number}]}`;
+Return JSON: {"form_id":string|null,"date":string|null,"by":string|null,"rows":[{"no":int,"code":string|null,"name":string,"qty":number,"partial":number|null,"partial_is_grams":boolean}]}`;
 
 async function readForm(img: { b64: string; mime: string }) {
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI}`, {
@@ -57,7 +57,7 @@ async function readForm(img: { b64: string; mime: string }) {
   const j = await r.json();
   const t = j?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!t) throw new Error("Gemini: " + JSON.stringify(j).slice(0, 300));
-  return JSON.parse(t) as { form_id: string | null; date: string | null; by: string | null; rows: { no: number; code: string | null; name: string; qty: number }[] };
+  return JSON.parse(t) as { form_id: string | null; date: string | null; by: string | null; rows: { no: number; code: string | null; name: string; qty: number; partial?: number | null; partial_is_grams?: boolean }[] };
 }
 
 const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
@@ -94,9 +94,46 @@ async function handleImage(ev: any) {
       await sb("st_counts", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(rows) });
     }
     const diffs = ok.map((r) => ({ r, i: byCode.get(r.code!) })).filter(({ r, i }) => i.open_date && Math.abs(+i.qty - r.qty) > 0.001);
+    if (loc === "bar") {
+      const prev: any[] = await sb(`st_counts?select=item_code,qty,count_date&location=eq.bar&count_date=lt.${date}&order=count_date.desc&limit=2000`);
+      const pm = new Map<string, any>(); for (const p of prev) if (!pm.has(p.item_code)) pm.set(p.item_code, p);
+      const up: string[] = [];
+      for (const r of form.rows.filter((r) => r.code && byCode.has(r.code))) {
+        const p = pm.get(r.code!); if (!p) continue;
+        const gr: any[] = await sb(`st_moves?select=qty&kind=eq.gr&location=eq.bar&item_code=eq.${r.code}&doc_date=gt.${p.count_date}&doc_date=lte.${date}`);
+        const inflow = gr.reduce((a, g) => a + +g.qty, 0);
+        if (r.qty > +p.qty + inflow + 0.001) up.push(`🔺 ${byCode.get(r.code!).name.replace(/\s*\(.*$/, "")}: ${f(p.qty)}→${f(r.qty)} ไม่มีของรับเข้า`);
+      }
+      if (up.length) return `📋 ใบนับสโตร์บาร์ · ${date} · ${ok.length} รายการ\n\n⚠️ น่าสงสัย:\n${up.slice(0, 20).join("\n")}`;
+    }
     return `📋 ใบนับ ${LOC[loc]} · ${date} · อ่านได้ ${ok.length} รายการ` +
       (diffs.length ? `\n\nไม่ตรงกับระบบ:\n${diffs.slice(0, 25).map(({ r, i }) => `• ${i.name.replace(/\s*\(.*$/, "")} นับ ${f(r.qty)} / ระบบ ${f(i.qty)} ${i.unit}`).join("\n")}` : "") +
       (unknown.length ? `\n\n❓ อ่านไม่ได้/นอกรายการ ${unknown.length} บรรทัด` : "");
+  }
+  if (kind === "FRT") {
+    const st = key.toLowerCase();
+    if (!["cold", "hot"].includes(st)) return null;
+    const fi: any[] = await sb(`st_front_items?select=item_code,count_unit,unit_factor&station=eq.${st}`);
+    const fm = new Map(fi.map((x) => [x.item_code, x]));
+    const rows = form.rows.filter((r) => r.code && byCode.has(r.code)).map((r) => {
+      const u = fm.get(r.code!); let part = r.partial ?? 0;
+      if (part && r.partial_is_grams) { const unit = (u?.count_unit ?? byCode.get(r.code!).unit ?? "").toLowerCase(); part = unit === "kg" ? part / 1000 : 0; }
+      return { count_date: date, location: "front", station: st, item_code: r.code, qty: r.qty, partial: part || null, source: "bot", by_who: form.by ?? null };
+    });
+    await sb(`st_counts?location=eq.front&station=eq.${st}&count_date=eq.${date}`, { method: "DELETE" });
+    if (rows.length) await sb("st_counts", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(rows) });
+    const us: any[] = await sb(`st_front_usage?select=name,item_code,qty,prev_qty,prev_date,count_unit,stock_unit,inflow_stock_units,used_stock_units,factor&station=eq.${st}&count_date=eq.${date}`);
+    const flags: string[] = [];
+    for (const u of us) {
+      const nm = u.name.replace(/\s*\(.*$/, "");
+      if (u.prev_qty == null) continue;
+      if (u.used_stock_units != null && u.used_stock_units < -0.001) flags.push(`🔺 ${nm}: เพิ่มขึ้น ${f(-u.used_stock_units)} ${u.stock_unit} ทั้งที่ไม่มีเบิก/รับเข้า`);
+      else if (u.factor == null && +u.qty > +u.prev_qty && +u.inflow_stock_units === 0) flags.push(`🔺 ${nm}: ${f(u.prev_qty)}→${f(u.qty)} ${u.count_unit} ไม่มีเบิกเข้า`);
+    }
+    const missing = fi.length - rows.length;
+    return `📋 นับหน้าบ้าน ${st === "cold" ? "ครัวเย็น" : "ครัวร้อน"} · ${date} · ${rows.length} รายการ` +
+      (flags.length ? `\n\n⚠️ น่าสงสัย:\n${flags.slice(0, 20).join("\n")}` : us.some((u) => u.prev_qty != null) ? "\n\n✅ ไม่พบจุดผิดปกติ" : "\n\n(วันแรก ยังไม่มีเมื่อวานให้เทียบ)") +
+      (unknown.length ? `\n\n❓ อ่านไม่ได้/นอกรายการ: ${unknown.map((u) => u.name).slice(0, 10).join(", ")}` : "");
   }
   return null;
 }
