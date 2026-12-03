@@ -70,24 +70,29 @@ async function rpc(fn,body){const r=await fetch(SB+'/rest/v1/rpc/'+fn,{method:'P
 function closeM(){$('modal').classList.remove('on')}
 function openM(html){$('sheet').innerHTML=html;$('modal').classList.add('on')}
 
-const canReq=()=>S.me&&(S.me.is_admin||S.me.req_depts.length>0), canIssue=()=>S.me&&(S.me.is_admin||S.me.can_issue), canRecv=()=>S.me&&(S.me.is_admin||S.me.can_receive);
+const canDash=()=>S.me&&(S.me.is_admin||S.me.can_view_dash), canStock=()=>S.me&&(S.me.is_admin||S.me.can_view_stock), canReq=()=>S.me&&(S.me.is_admin||S.me.req_depts.length>0), canIssue=()=>S.me&&(S.me.is_admin||S.me.can_issue), canRecv=()=>S.me&&(S.me.is_admin||S.me.can_receive);
 function setMe(u){S.me=u||null;S.role=u?(u.is_admin?'admin':u.can_issue?'store':'user'):null}
 async function initRole(){if(S.pin){try{const r=await fetch(SB+'/rest/v1/rpc/st_login',{method:'POST',headers:H,body:JSON.stringify({p_pin:S.pin})});setMe(await r.json())}catch(e){setMe(null)}if(!S.me){S.pin='';localStorage.removeItem('st_tok')}}showWho()}
 function showWho(){$('who').textContent=S.me?'👤 '+S.me.name.replace(/\s*\(.*$/,''):'🔒 เข้าสู่ระบบ'}
 function askPin(){
-  if(S.me){const p=[S.me.is_admin&&'ผู้ดูแล',S.me.can_issue&&'จ่ายของ/นับ',S.me.can_receive&&'ลงใบรับ',S.me.req_depts.length&&'เบิก: '+S.me.req_depts.map(d=>DEPT[d]).join(', ')].filter(Boolean);
+  if(S.me){const p=[S.me.is_admin&&'ผู้ดูแล',S.me.can_view_dash&&'ดูแดชบอร์ด',S.me.can_view_stock&&'ดูสต๊อก',S.me.can_issue&&'จ่ายของ/นับ',S.me.can_receive&&'ลงใบรับ',S.me.req_depts.length&&'เบิก: '+S.me.req_depts.map(d=>DEPT[d]).join(', ')].filter(Boolean);
     openM(`<h2>${esc(S.me.name)}</h2><p class="mute">รหัส ${esc(S.me.code)} · ${esc(S.me.dept_code||'')}</p><p>สิทธิ์: ${p.length?p.join(' · '):'ดูอย่างเดียว (ให้ผู้ดูแลมอบสิทธิ์)'}</p>
    <p><button class="btn sec" onclick="logout()">ออกจากระบบ</button></p>`);return}
   openM(`<h2>เข้าสู่ระบบ</h2><p class="mute">ใช้รหัสพนักงาน + PIN เดียวกับระบบลงเวลา</p><input id="lgCode" placeholder="รหัสพนักงาน" autocapitalize="off"><input id="lgPw" type="password" inputmode="numeric" placeholder="PIN" style="margin-top:8px" onkeydown="if(event.key==='Enter')doLogin()"><p><button class="btn" id="lgBtn" onclick="doLogin()">เข้าสู่ระบบ</button></p>`);
   setTimeout(()=>$('lgCode').focus(),50)}
-async function doLogin(){$('lgBtn').disabled=true;try{const r=await fetch(SB+'/functions/v1/store-auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:$('lgCode').value.trim(),password:$('lgPw').value})});const j=await r.json();if(!r.ok)throw new Error(j.error||'เข้าสู่ระบบไม่สำเร็จ');S.pin=j.token;localStorage.setItem('st_tok',j.token);setMe(j.user);showWho();closeM();toast('สวัสดี '+j.user.name.replace(/\s*\(.*$/,''));render()}catch(e){toast(e.message);$('lgBtn').disabled=false}}
-async function logout(){try{await rpc('st_logout',{})}catch(e){}S.pin='';setMe(null);localStorage.removeItem('st_tok');localStorage.removeItem('st_pin');showWho();closeM();render()}
+async function doLogin(){$('lgBtn').disabled=true;try{const r=await fetch(SB+'/functions/v1/store-auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:$('lgCode').value.trim(),password:$('lgPw').value})});const j=await r.json();if(!r.ok)throw new Error(j.error||'เข้าสู่ระบบไม่สำเร็จ');S.pin=j.token;localStorage.setItem('st_tok',j.token);setMe(j.user);showWho();closeM();toast('สวัสดี '+j.user.name.replace(/\s*\(.*$/,''));await load();render()}catch(e){toast(e.message);$('lgBtn').disabled=false}}
+async function logout(){try{await rpc('st_logout',{})}catch(e){}S.pin='';setMe(null);localStorage.removeItem('st_tok');localStorage.removeItem('st_pin');showWho();closeM();await load();render()}
 
-async function load(){
-  [S.bal,S.gr,DI,FI]=await Promise.all([get('st_balance?select=*&order=code'),get('st_moves?select=doc_date,location,vendor,amount,item_code,flag,ref,qty,unit&kind=eq.gr&order=doc_date.desc'),get('st_dept_items?select=*&order=sort'),get('st_front_items?select=*&order=sort')]);
+async function load(){if(!S.me){S.bal=[];S.gr=[];DI=[];FI=[];return}
+  [S.bal,S.gr,DI,FI]=await Promise.all(['balance','gr','dept_items','front_items'].map(w=>rpc('st_data',{p_what:w})));
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{S.page=b.dataset.p;document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));render()});
-function render(){['home','stock','req','import'].forEach(p=>$('p-'+p).classList.toggle('hide',p!==S.page));({home:rHome,stock:rStock,req:rReq,import:rImport})[S.page]()}
+const PAGES={home:()=>canDash(),stock:()=>canStock(),req:()=>canReq()||canIssue(),import:()=>canRecv()};
+function render(){document.querySelectorAll('nav button').forEach(b=>b.style.display=S.me&&PAGES[b.dataset.p]()?'':'none');
+  if(!S.me||!Object.values(PAGES).some(f=>f())){['home','stock','req','import'].forEach(p=>$('p-'+p).classList.add('hide'));$('p-home').classList.remove('hide');$('p-home').innerHTML=S.me?'<div class="card"><h2>ยังไม่มีสิทธิ์</h2><p>ติดต่อผู้ดูแลให้มอบสิทธิ์ก่อนครับ</p></div>':'<div class="card"><h2>Shiniji Store</h2><p>เข้าสู่ระบบด้วยรหัสพนักงาน + PIN ลงเวลา</p><button class="btn" onclick="askPin()">เข้าสู่ระบบ</button></div>';return}
+  if(!PAGES[S.page]()){S.page=Object.keys(PAGES).find(k=>PAGES[k]())}
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x.dataset.p===S.page));
+  ['home','stock','req','import'].forEach(p=>$('p-'+p).classList.toggle('hide',p!==S.page));({home:rHome,stock:rStock,req:rReq,import:rImport})[S.page]()}
 
 // ---------- HOME
 function rHome(){
@@ -142,7 +147,7 @@ function rStockT(){
 async function item(code){
   const b=S.bal.find(x=>x.code===code);
   openM('<p class="mute">กำลังโหลด…</p>');
-  const mv=await get(`st_moves?select=*&item_code=eq.${code}&order=doc_date.desc,id.desc&limit=60`);
+  const mv=await rpc('st_data',{p_what:'moves',p_arg:code});
   const gr=mv.filter(x=>x.kind==='gr');
   const K={gr:'รับเข้า',issue:'จ่ายออก',open:'ยอดตั้งต้น',adjust:'ปรับยอด',transfer:'โอน'};
   $('sheet').innerHTML=`<div class="row"><h2 style="flex:5">${esc(b.name)}</h2><button class="btn sec" style="flex:0" onclick="closeM()">✕</button></div>
@@ -162,10 +167,10 @@ async function saveItem(code){try{for(const cb of document.querySelectorAll('.eF
 // ---------- REQUISITION
 async function rReq(quiet){
   if(!quiet)$('p-req').innerHTML='<div class="card mute">กำลังโหลด…</div>';
-  const rq=await get('st_requests?select=*,st_request_lines(*)&status=eq.pending&order=req_date,id');
+  const rq=await rpc('st_data',{p_what:'req_pending'});
   const maxId=Math.max(0,...rq.map(r=>r.id));if(quiet&&maxId<=(S.lastReq||0)){return}if(quiet&&maxId>(S.lastReq||0)){beep();toast('📝 มีใบเบิกใหม่')}S.lastReq=Math.max(S.lastReq||0,maxId);
   if(quiet&&document.activeElement&&document.activeElement.tagName==='INPUT')return;
-  const done=await get('st_requests?select=id,req_date,dept,issued_at,issued_by,status&status=neq.pending&order=id.desc&limit=15');
+  const done=await rpc('st_data',{p_what:'req_done'});
   const nm=c=>S.bal.find(b=>b.code===c)||{name:c,unit:''};
   $('p-req').innerHTML=`<div class="card"><div class="row"><h2>ใบเบิกรอจ่าย (${rq.length})</h2><span class="mute" style="flex:0;white-space:nowrap">🔔 อัปเดตเองทุก 30 วิ</span>${canReq()?`<button class="btn" style="flex:0;white-space:nowrap" onclick="newReq()">+ เขียนใบเบิก</button>`:''}</div>
    ${rq.map(r=>`<div class="card" style="background:#faf8f3"><div class="row"><b>${DEPT[r.dept]} · ${r.req_date}</b><span class="mute" style="text-align:right">#${r.id} ${r.source==='bot'?'· จากบอท':''}</span></div>
@@ -237,8 +242,8 @@ function rImport(){
   <div class="card"><h2>⚠ ใบรับหน่วยไม่ตรงกับรหัส (${units.length})</h2><p class="mute">ต้องแก้หน่วยใน TVS หรือแก้ใบรับ ไม่งั้นยอด/ราคาเพี้ยน</p>
    <table>${Object.values(units.reduce((a,g)=>{const k=g.item_code;(a[k]=a[k]||{...g,n:0}).n++;return a},{})).map(g=>{const b=S.bal.find(x=>x.code===g.item_code)||{name:g.item_code};return `<tr class="click" onclick="item('${g.item_code}')"><td>${esc(b.name)}<div class="mute">${g.item_code}</div></td><td class="warn">${esc(g.flag.replace('unit:','รับเป็น '))}</td><td class="n">${g.n} ครั้ง</td></tr>`}).join('')}</table></div>`;secStatus();usersLoad();
 }
-async function usersLoad(){try{const us=await rpc('st_list_users',{});$('usersT').innerHTML=`<table><tr><th>พนักงาน</th><th>เบิกให้ฝ่าย</th><th>จ่าย/นับ</th><th>ลงใบรับ</th><th>ผู้ดูแล</th><th></th></tr>${us.map(u=>`<tr data-u="${esc(u.code)}"><td>${esc(u.name)}<div class="mute">${esc(u.code)} · ${esc(u.dept_code||'')}</div></td><td>${Object.entries(DEPT).map(([k,v])=>`<label style="white-space:nowrap;font-size:12px"><input type="checkbox" style="width:auto" class="uD" value="${k}" ${u.req_depts.includes(k)?'checked':''}>${v}</label>`).join(' ')}</td><td><input type="checkbox" style="width:auto" class="uI" ${u.can_issue?'checked':''}></td><td><input type="checkbox" style="width:auto" class="uR" ${u.can_receive?'checked':''}></td><td><input type="checkbox" style="width:auto" class="uA" ${u.is_admin?'checked':''}></td><td><button class="btn sec" style="padding:5px 9px" onclick="saveUser('${esc(u.code)}')">บันทึก</button></td></tr>`).join('')}</table>`}catch(e){$('usersT').textContent=e.message}}
-async function saveUser(code){const tr=document.querySelector(`tr[data-u="${code}"]`);try{await rpc('st_set_user',{p_code:code,p_req_depts:[...tr.querySelectorAll('.uD:checked')].map(c=>c.value),p_can_issue:tr.querySelector('.uI').checked,p_can_receive:tr.querySelector('.uR').checked,p_is_admin:tr.querySelector('.uA').checked});toast('บันทึกสิทธิ์แล้ว')}catch(e){toast(e.message)}}
+async function usersLoad(){try{const us=await rpc('st_list_users',{});$('usersT').innerHTML=`<table><tr><th>พนักงาน</th><th>เบิกให้ฝ่าย</th><th>ดูแดชบอร์ด</th><th>ดูสต๊อก</th><th>จ่าย/นับ</th><th>ลงใบรับ</th><th>ผู้ดูแล</th><th></th></tr>${us.map(u=>`<tr data-u="${esc(u.code)}"><td>${esc(u.name)}<div class="mute">${esc(u.code)} · ${esc(u.dept_code||'')}</div></td><td>${Object.entries(DEPT).map(([k,v])=>`<label style="white-space:nowrap;font-size:12px"><input type="checkbox" style="width:auto" class="uD" value="${k}" ${u.req_depts.includes(k)?'checked':''}>${v}</label>`).join(' ')}</td><td><input type="checkbox" style="width:auto" class="uDa" ${u.can_view_dash?'checked':''}></td><td><input type="checkbox" style="width:auto" class="uS" ${u.can_view_stock?'checked':''}></td><td><input type="checkbox" style="width:auto" class="uI" ${u.can_issue?'checked':''}></td><td><input type="checkbox" style="width:auto" class="uR" ${u.can_receive?'checked':''}></td><td><input type="checkbox" style="width:auto" class="uA" ${u.is_admin?'checked':''}></td><td><button class="btn sec" style="padding:5px 9px" onclick="saveUser('${esc(u.code)}')">บันทึก</button></td></tr>`).join('')}</table>`}catch(e){$('usersT').textContent=e.message}}
+async function saveUser(code){const tr=document.querySelector(`tr[data-u="${code}"]`);try{await rpc('st_set_user2',{p_view_dash:tr.querySelector('.uDa').checked,p_view_stock:tr.querySelector('.uS').checked,p_code:code,p_req_depts:[...tr.querySelectorAll('.uD:checked')].map(c=>c.value),p_can_issue:tr.querySelector('.uI').checked,p_can_receive:tr.querySelector('.uR').checked,p_is_admin:tr.querySelector('.uA').checked});toast('บันทึกสิทธิ์แล้ว')}catch(e){toast(e.message)}}
 async function secStatus(){try{const r=await rpc('st_secret_status',{});const m=Object.fromEntries(r.map(x=>[x.name,x.updated_at]));$('secSt').innerHTML=['GEMINI_API_KEY','LINE_CHANNEL_SECRET','LINE_CHANNEL_ACCESS_TOKEN'].map(k=>`${m[k]?'✅':'⬜'} ${k}${m[k]?' · '+m[k].slice(0,16).replace('T',' '):''}`).join('<br>')}catch(e){}}
 async function saveSec(k){const v=$('sec_'+k).value.trim();if(!v)return toast('ยังไม่ได้วาง');try{await rpc('st_set_secret',{p_name:k,p_value:v});$('sec_'+k).value='';toast('บันทึกแล้ว');secStatus()}catch(e){toast(e.message)}}
 function sheetRows(file,cb){const r=new FileReader();r.onload=e=>{const wb=XLSX.read(e.target.result,{type:'array',cellDates:true});cb(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:null}))};r.readAsArrayBuffer(file)}
