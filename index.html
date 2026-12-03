@@ -1,520 +1,218 @@
 <!DOCTYPE html>
 <html lang="th">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Shiniji Stock — คลังวัตถุดิบ</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700&display=swap" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Shiniji Store — ระบบสโตร์</title>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
-  :root {
-    --bg: #ffffff;
-    --panel: #f3f5f6;
-    --text: #16202a;
-    --text-muted: #5b6b74;
-    --border: #dce1e3;
-    --accent: #1f4e5f;
-    --accent-dark: #163945;
-    --danger: #b23a2e;
-    --danger-bg: #fbeceb;
-    --ok: #3c7a5f;
-    --ok-bg: #eaf3ee;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    font-family: 'Kanit', sans-serif;
-    background: var(--bg);
-    color: var(--text);
-    -webkit-font-smoothing: antialiased;
-  }
-  header {
-    position: sticky;
-    top: 0;
-    z-index: 10;
-    background: var(--accent);
-    color: #fff;
-    padding: 16px 16px 12px;
-  }
-  header h1 {
-    margin: 0 0 12px;
-    font-size: 20px;
-    font-weight: 600;
-    letter-spacing: 0.2px;
-  }
-  .summary-row {
-    display: flex;
-    gap: 8px;
-    margin-bottom: 12px;
-    font-size: 13px;
-  }
-  .summary-pill {
-    background: rgba(255,255,255,0.12);
-    border-radius: 8px;
-    padding: 6px 10px;
-    flex: 1;
-    text-align: center;
-  }
-  .summary-pill b { display: block; font-size: 17px; font-weight: 700; }
-  .controls {
-    display: flex;
-    gap: 8px;
-  }
-  .category-row {
-    margin-top: 8px;
-  }
-  .category-row select {
-    width: 100%;
-    border: none;
-    border-radius: 8px;
-    padding: 9px 10px;
-    font-family: inherit;
-    font-size: 14px;
-    background: #fff;
-    color: var(--text);
-  }
-  .export-row {
-    margin-top: 8px;
-  }
-  .export-btn {
-    width: 100%;
-    background: rgba(255,255,255,0.12);
-    border: 1px solid rgba(255,255,255,0.5);
-    color: #fff;
-    border-radius: 8px;
-    padding: 9px;
-    font-family: inherit;
-    font-size: 13px;
-    cursor: pointer;
-  }
-  .export-btn:active { background: rgba(255,255,255,0.22); }
-  .controls input[type="text"] {
-    flex: 1;
-    border: none;
-    border-radius: 8px;
-    padding: 10px 12px;
-    font-family: inherit;
-    font-size: 15px;
-  }
-  .toggle-btn {
-    border: 1px solid rgba(255,255,255,0.5);
-    background: transparent;
-    color: #fff;
-    border-radius: 8px;
-    padding: 0 14px;
-    font-family: inherit;
-    font-size: 13px;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .toggle-btn.active {
-    background: #fff;
-    color: var(--accent-dark);
-    border-color: #fff;
-    font-weight: 600;
-  }
-  main {
-    padding: 12px 16px 80px;
-    max-width: 720px;
-    margin: 0 auto;
-  }
-  .state-msg {
-    text-align: center;
-    color: var(--text-muted);
-    padding: 40px 16px;
-    font-size: 14px;
-  }
-  .item-card {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 10px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    margin-bottom: 8px;
-    cursor: pointer;
-    background: #fff;
-  }
-  .item-card:active { background: var(--panel); }
-  .thumb {
-    width: 48px;
-    height: 48px;
-    border-radius: 8px;
-    background: var(--panel);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    overflow: hidden;
-    font-size: 20px;
-  }
-  .thumb img { width: 100%; height: 100%; object-fit: cover; }
-  .item-info { flex: 1; min-width: 0; }
-  .item-name {
-    font-size: 14px;
-    font-weight: 500;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .item-code {
-    font-size: 12px;
-    color: var(--text-muted);
-  }
-  .item-cat {
-    display: inline-block;
-    font-size: 10px;
-    color: var(--accent);
-    background: var(--panel);
-    border-radius: 5px;
-    padding: 1px 6px;
-    margin-top: 3px;
-  }
-  .item-stock {
-    text-align: right;
-    flex-shrink: 0;
-  }
-  .stock-qty { font-size: 15px; font-weight: 700; }
-  .stock-unit { font-size: 11px; color: var(--text-muted); }
-  .badge {
-    display: inline-block;
-    font-size: 10px;
-    font-weight: 600;
-    padding: 2px 6px;
-    border-radius: 6px;
-    margin-top: 2px;
-  }
-  .badge.near { background: var(--danger-bg); color: var(--danger); }
-  .badge.ok { background: var(--ok-bg); color: var(--ok); }
-
-  /* Edit panel */
-  .overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(15,23,28,0.45);
-    display: none;
-    align-items: flex-end;
-    z-index: 20;
-  }
-  .overlay.open { display: flex; }
-  .sheet {
-    background: #fff;
-    width: 100%;
-    border-radius: 16px 16px 0 0;
-    padding: 20px;
-    max-height: 85vh;
-    overflow-y: auto;
-  }
-  .sheet h2 {
-    font-size: 16px;
-    margin: 0 0 2px;
-  }
-  .sheet .sheet-code {
-    color: var(--text-muted);
-    font-size: 12px;
-    margin-bottom: 16px;
-  }
-  .field { margin-bottom: 14px; }
-  .field label {
-    display: block;
-    font-size: 12px;
-    color: var(--text-muted);
-    margin-bottom: 4px;
-  }
-  .field input {
-    width: 100%;
-    padding: 10px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    font-family: inherit;
-    font-size: 14px;
-  }
-  .sheet-actions {
-    display: flex;
-    gap: 8px;
-    margin-top: 8px;
-  }
-  .btn {
-    flex: 1;
-    padding: 12px;
-    border-radius: 8px;
-    border: none;
-    font-family: inherit;
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .btn-primary { background: var(--accent); color: #fff; }
-  .btn-secondary { background: var(--panel); color: var(--text); }
-  .toast {
-    position: fixed;
-    bottom: 20px;
-    left: 50%;
-    transform: translateX(-50%);
-    background: var(--accent-dark);
-    color: #fff;
-    padding: 10px 18px;
-    border-radius: 20px;
-    font-size: 13px;
-    opacity: 0;
-    transition: opacity 0.2s;
-    z-index: 30;
-    pointer-events: none;
-  }
-  .toast.show { opacity: 1; }
+:root{--bg:#f6f4ef;--card:#fff;--ink:#1d1d1b;--mute:#7a766d;--line:#e6e1d6;--acc:#b5121b;--ok:#2e7d32;--warn:#e08a00;--store:#3b5b92;--bar:#8a4fb0;--front:#2e7d6b}
+*{box-sizing:border-box}body{margin:0;font-family:Sarabun,system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:15px;padding-bottom:72px}
+header{position:sticky;top:0;z-index:5;background:var(--ink);color:#fff;padding:10px 14px;display:flex;align-items:center;gap:10px}
+header h1{font-size:17px;margin:0;flex:1}header .who{font-size:12px;opacity:.8;cursor:pointer;border:1px solid #fff5;border-radius:12px;padding:3px 9px}
+main{max-width:1100px;margin:auto;padding:12px}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;z-index:6;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;background:none;padding:9px 0 7px;font:inherit;font-size:12px;color:var(--mute)}nav button b{display:block;font-size:19px}
+nav button.on{color:var(--acc);font-weight:700}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kpi .l{font-size:12px;color:var(--mute)}.kpi .v{font-size:22px;font-weight:700}.kpi .s{font-size:12px;color:var(--mute)}
+h2{font-size:16px;margin:4px 0 10px}h3{font-size:14px;margin:12px 0 6px;color:var(--mute)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.chip{border:1px solid var(--line);background:#fff;border-radius:16px;padding:5px 12px;font:inherit;font-size:13px}
+.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+input,select,textarea{font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fff;width:100%}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:12px;color:var(--mute);font-weight:600;position:sticky;top:48px;background:var(--card)}td.n,th.n{text-align:right;white-space:nowrap}
+tr.click{cursor:pointer}tr.click:hover{background:#faf8f3}
+.tag{display:inline-block;font-size:11px;border-radius:9px;padding:1px 7px;color:#fff}.t-store{background:var(--store)}.t-bar{background:var(--bar)}.t-front{background:var(--front)}
+.low{color:var(--acc);font-weight:700}.mute{color:var(--mute);font-size:12px}.warn{color:var(--warn)}
+.btn{border:0;border-radius:9px;padding:9px 14px;font:inherit;font-weight:600;background:var(--ink);color:#fff;cursor:pointer}.btn.sec{background:#fff;color:var(--ink);border:1px solid var(--line)}.btn.red{background:var(--acc)}
+.bar{height:10px;border-radius:5px;background:var(--store)}
+.modal{position:fixed;inset:0;background:#0006;display:none;align-items:flex-end;justify-content:center;z-index:9}
+.modal.on{display:flex}.sheet{background:#fff;width:100%;max-width:720px;max-height:90vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px}
+@media(min-width:760px){.modal{align-items:center}.sheet{border-radius:16px}}
+.toast{position:fixed;top:60px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:9px 16px;border-radius:20px;z-index:20;display:none}
+.hide{display:none!important}@media(max-width:520px){.hm{display:none}table{font-size:13px}}.qty{width:84px;text-align:right}
+@media print{header,nav,.noprint{display:none!important}body{background:#fff;padding:0}.card{border:0}}
 </style>
 </head>
 <body>
-
-<header>
-  <h1>Shiniji Stock — คลังวัตถุดิบ</h1>
-  <div class="summary-row">
-    <div class="summary-pill">รายการทั้งหมด<b id="sumTotal">—</b></div>
-    <div class="summary-pill">ใกล้ Par<b id="sumNearPar">—</b></div>
-  </div>
-  <div class="controls">
-    <input type="text" id="searchBox" placeholder="ค้นหาชื่อหรือรหัสวัตถุดิบ...">
-    <button class="toggle-btn" id="nearParToggle">ใกล้ Par</button>
-  </div>
-  <div class="category-row">
-    <select id="categoryFilter">
-      <option value="">ทุกหมวดหมู่</option>
-    </select>
-  </div>
-  <div class="export-row">
-    <button class="export-btn" id="exportBtn">📥 Export เป็น Excel</button>
-  </div>
-</header>
-
+<header><h1>Shiniji Store</h1><span class="who" id="who" onclick="askPin()">🔒 ดูอย่างเดียว</span></header>
 <main>
-  <div id="listArea"><div class="state-msg">กำลังโหลดข้อมูล...</div></div>
+  <section id="p-home"></section>
+  <section id="p-stock" class="hide"></section>
+  <section id="p-req" class="hide"></section>
+  <section id="p-import" class="hide"></section>
 </main>
-
-<div class="overlay" id="editOverlay">
-  <div class="sheet">
-    <h2 id="editName">—</h2>
-    <div class="sheet-code" id="editCode">—</div>
-
-    <div class="field">
-      <label>หน่วยรับเข้า (purchase_unit)</label>
-      <input type="text" id="editPurchaseUnit">
-    </div>
-    <div class="field">
-      <label>Pack size (1 หน่วยรับเข้า = กี่หน่วยเบิก)</label>
-      <input type="number" id="editPackSize" min="1" step="1">
-    </div>
-    <div class="field">
-      <label>Par level (หน่วยเบิก)</label>
-      <input type="number" id="editParLevel" min="0" step="0.01">
-    </div>
-    <div class="field">
-      <label>ลิงก์รูปภาพ (image URL)</label>
-      <input type="text" id="editImageUrl" placeholder="วางลิงก์รูปจาก Google Drive ที่นี่">
-    </div>
-    <div class="field">
-      <label>หมวดหมู่</label>
-      <input type="text" id="editCategory">
-    </div>
-
-    <div class="sheet-actions">
-      <button class="btn btn-secondary" id="cancelEdit">ยกเลิก</button>
-      <button class="btn btn-primary" id="saveEdit">บันทึก</button>
-    </div>
-  </div>
-</div>
-
+<nav>
+  <button data-p="home" class="on"><b>📊</b>ภาพรวม</button>
+  <button data-p="stock"><b>📦</b>สต๊อก</button>
+  <button data-p="req"><b>📝</b>ใบเบิก</button>
+  <button data-p="import"><b>⬆️</b>นำเข้า</button>
+</nav>
+<div class="modal" id="modal" onclick="if(event.target===this)closeM()"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
-
 <script>
-  // ตั้งค่า URL ของ Apps Script Web App ที่ deploy ไว้
-  const API_URL = 'https://script.google.com/macros/s/AKfycby9oNF_R8AJ9qnWt9Pd2q344yeqkKWI_O8NlG7kQfSXBySxSopbDo5H9BVDfNTR35Iy/exec';
+const SB='https://ewfjxxhpgquyfssillru.supabase.co', KEY='sb_publishable_NqeiBwgml9GaZSnJn8Iykw_dBWH8oTo';
+const H={apikey:KEY,'Content-Type':'application/json'};
+const LOC={store:'สโตร์หลังบ้าน',bar:'สโตร์บาร์',front:'หน้าบ้าน'};
+const DEPT={service:'บริการ',hot:'ครัวร้อน',cold:'ครัวเย็น',bar:'บาร์'};
+let S={pin:localStorage.getItem('st_pin')||'',role:null,bal:[],gr:[],page:'home',loc:'store',q:'',low:false,cat:''};
+const $=id=>document.getElementById(id);
+const f0=n=>n==null?'—':Number(n).toLocaleString('th-TH',{maximumFractionDigits:0});
+const f2=n=>n==null?'—':Number(n).toLocaleString('th-TH',{maximumFractionDigits:2});
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',2600)}
+async function get(path){let out=[],from=0;for(;;){const r=await fetch(SB+'/rest/v1/'+path,{headers:{...H,Range:`${from}-${from+999}`}});if(!r.ok)throw new Error(await r.text());const j=await r.json();out=out.concat(j);if(j.length<1000)break;from+=1000}return out}
+async function rpc(fn,body){const r=await fetch(SB+'/rest/v1/rpc/'+fn,{method:'POST',headers:H,body:JSON.stringify({p_pin:S.pin,...body})});const t=await r.text();if(!r.ok){let m=t;try{m=JSON.parse(t).message}catch(e){}throw new Error(m)}return t?JSON.parse(t):null}
+function closeM(){$('modal').classList.remove('on')}
+function openM(html){$('sheet').innerHTML=html;$('modal').classList.add('on')}
 
-  let allItems = [];
-  let showNearParOnly = false;
-  let currentEditCode = null;
-  let categoriesPopulated = false;
+async function login(pin){const r=await fetch(SB+'/rest/v1/rpc/st_login',{method:'POST',headers:H,body:JSON.stringify({p_pin:pin})});const role=await r.json();return role}
+async function initRole(){if(S.pin){S.role=await login(S.pin);if(!S.role){S.pin='';localStorage.removeItem('st_pin')}}showWho()}
+function showWho(){$('who').textContent=S.role==='admin'?'👤 ผู้ดูแล':S.role==='store'?'👤 สโตร์':'🔒 ดูอย่างเดียว'}
+function askPin(){
+  if(S.role){openM(`<h2>บัญชี: ${S.role==='admin'?'ผู้ดูแล':'สโตร์'}</h2>
+   ${S.role==='admin'?`<h3>เปลี่ยน PIN</h3><div class="row"><select id="cpRole"><option value="admin">PIN ผู้ดูแล</option><option value="store">PIN สโตร์</option></select><input id="cpNew" type="password" inputmode="numeric" placeholder="PIN ใหม่"></div><p><button class="btn" onclick="changePin()">บันทึก PIN</button></p>`:''}
+   <p><button class="btn sec" onclick="S.pin='';S.role=null;localStorage.removeItem('st_pin');showWho();closeM();render()">ออกจากระบบ</button></p>`);return}
+  openM(`<h2>ใส่ PIN</h2><input id="pinIn" type="password" inputmode="numeric" autofocus><p><button class="btn" onclick="doLogin()">เข้าสู่ระบบ</button></p>`);
+  setTimeout(()=>$('pinIn').focus(),50)}
+async function doLogin(){const p=$('pinIn').value;const role=await login(p);if(!role)return toast('PIN ไม่ถูกต้อง');S.pin=p;S.role=role;localStorage.setItem('st_pin',p);showWho();closeM();toast('เข้าสู่ระบบแล้ว');render()}
+async function changePin(){try{await rpc('st_change_pin',{p_role:$('cpRole').value,p_new:$('cpNew').value});if($('cpRole').value===S.role){S.pin=$('cpNew').value;localStorage.setItem('st_pin',S.pin)}toast('เปลี่ยน PIN แล้ว');closeM()}catch(e){toast(e.message)}}
 
-  function b64(obj) {
-    return btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
-  }
+async function load(){
+  [S.bal,S.gr]=await Promise.all([get('st_balance?select=*&order=code'),get('st_moves?select=doc_date,location,vendor,amount,item_code,flag,ref,qty,unit&kind=eq.gr&order=doc_date.desc')]);
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{S.page=b.dataset.p;document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));render()});
+function render(){['home','stock','req','import'].forEach(p=>$('p-'+p).classList.toggle('hide',p!==S.page));({home:rHome,stock:rStock,req:rReq,import:rImport})[S.page]()}
 
-  async function apiGet(action, payload) {
-    let url = API_URL + '?action=' + encodeURIComponent(action);
-    if (payload) url += '&payload=' + encodeURIComponent(b64(payload));
-    const res = await fetch(url);
-    return res.json();
-  }
+// ---------- HOME
+function rHome(){
+  const m=s=>s.slice(0,7), now=new Date(), cm=now.toISOString().slice(0,7);
+  const months=[...new Set(S.gr.map(g=>m(g.doc_date)))].sort().reverse();
+  const cur=months[0]||cm;
+  const sum=(arr)=>arr.reduce((a,g)=>a+(+g.amount||0),0);
+  const byLoc=l=>sum(S.gr.filter(g=>m(g.doc_date)===cur&&g.location===l));
+  const val=l=>S.bal.filter(b=>b.location===l&&b.open_date).reduce((a,b)=>a+(+b.value||0),0);
+  const noOpen=l=>S.bal.filter(b=>b.location===l&&!b.open_date).length;
+  const low=S.bal.filter(b=>b.location!=='front'&&b.open_date&&b.par_min!=null&&+b.qty<=+b.par_min);
+  const vend={};S.gr.filter(g=>m(g.doc_date)===cur).forEach(g=>vend[g.vendor]=(vend[g.vendor]||0)+(+g.amount||0));
+  const tv=Object.entries(vend).sort((a,b)=>b[1]-a[1]).slice(0,8),mx=tv[0]?.[1]||1;
+  const unitBad=S.gr.filter(g=>g.flag).length;
+  const mrow=months.slice(0,4).map(mm=>`<tr><td>${mm}</td>${['store','bar','front'].map(l=>`<td class="n">${f0(sum(S.gr.filter(g=>m(g.doc_date)===mm&&g.location===l)))}</td>`).join('')}<td class="n"><b>${f0(sum(S.gr.filter(g=>m(g.doc_date)===mm)))}</b></td></tr>`).join('');
+  $('p-home').innerHTML=`
+  <div class="grid">
+   ${['store','bar'].map(l=>`<div class="card kpi"><div class="l">มูลค่าคงเหลือ · ${LOC[l]}</div><div class="v">฿${f0(val(l))}</div><div class="s">${noOpen(l)?`<span class="warn">ยังไม่มียอดตั้งต้น ${noOpen(l)} รายการ</span>`:'ครบ'}</div></div>`).join('')}
+   <div class="card kpi"><div class="l">ยอดซื้อเดือน ${cur}</div><div class="v">฿${f0(sum(S.gr.filter(g=>m(g.doc_date)===cur)))}</div><div class="s">หลังบ้าน ${f0(byLoc('store'))} · บาร์ ${f0(byLoc('bar'))} · หน้าบ้าน ${f0(byLoc('front'))}</div></div>
+   <div class="card kpi"><div class="l">ต่ำกว่า Par</div><div class="v ${low.length?'low':''}">${low.length}</div><div class="s">ใบรับหน่วยไม่ตรง ${unitBad} บรรทัด</div></div>
+  </div>
+  <div class="card"><h2>ยอดซื้อรายเดือน (ไม่รวม VAT)</h2><table><tr><th>เดือน</th><th class="n">หลังบ้าน</th><th class="n">บาร์</th><th class="n">หน้าบ้าน</th><th class="n">รวม</th></tr>${mrow}</table></div>
+  <div class="card"><h2>ซัพพลายเออร์ เดือน ${cur}</h2>${tv.map(([v,a])=>`<div style="margin:6px 0"><div class="row" style="font-size:13px"><span>${esc(v.replace(/บริษัท|จำกัด|\(มหาชน\)/g,'').trim())}</span><span style="flex:0;white-space:nowrap">฿${f0(a)}</span></div><div class="bar" style="width:${a/mx*100}%"></div></div>`).join('')||'<p class="mute">ยังไม่มีข้อมูล</p>'}</div>
+  ${low.length?`<div class="card"><h2>ต่ำกว่า Par</h2><table>${low.map(b=>`<tr class="click" onclick="item('${b.code}')"><td>${esc(b.name)}<div class="mute">${LOC[b.location]}</div></td><td class="n low">${f2(b.qty)} ${esc(b.unit)}</td><td class="n mute">min ${f2(b.par_min)}</td></tr>`).join('')}</table></div>`:''}`;
+}
 
-  function showToast(msg) {
-    const t = document.getElementById('toast');
-    t.textContent = msg;
-    t.classList.add('show');
-    setTimeout(() => t.classList.remove('show'), 2000);
-  }
+// ---------- STOCK
+function rStock(){
+  const cats=[...new Set(S.bal.filter(b=>b.location===S.loc).map(b=>b.category))].sort();
+  let rows=S.bal.filter(b=>b.location===S.loc&&(!S.cat||b.category===S.cat));
+  if(S.q){const q=S.q.toLowerCase();rows=rows.filter(b=>(b.name+b.code).toLowerCase().includes(q))}
+  if(S.low)rows=rows.filter(b=>b.par_min!=null&&+b.qty<=+b.par_min);
+  const tot=rows.reduce((a,b)=>a+(b.open_date?+b.value||0:0),0);
+  $('p-stock').innerHTML=`<div class="card noprint">
+   <div class="chips">${Object.entries(LOC).map(([k,v])=>`<button class="chip ${S.loc===k?'on':''}" onclick="S.loc='${k}';S.cat='';rStock()">${v} (${S.bal.filter(b=>b.location===k).length})</button>`).join('')}</div>
+   <div class="row"><input id="q" placeholder="ค้นหาชื่อ/รหัส" value="${esc(S.q)}" oninput="S.q=this.value;rStockT()"><select onchange="S.cat=this.value;rStock()"><option value="">ทุกหมวด</option>${cats.map(c=>`<option ${c===S.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
+   <div class="row" style="margin-top:8px"><label style="flex:0;white-space:nowrap"><input type="checkbox" style="width:auto" ${S.low?'checked':''} onchange="S.low=this.checked;rStock()"> เฉพาะต่ำกว่า Par</label><span class="mute" style="text-align:right">${S.loc==='front'?'ของหน้าบ้าน: รับแล้วจ่ายทันที (ยอดจริงดูจากใบนับครัว)':''}</span></div>
+  </div><div class="card" id="stockT"></div>`;
+  rStockT();
+}
+function rStockT(){
+  let rows=S.bal.filter(b=>b.location===S.loc&&(!S.cat||b.category===S.cat));
+  if(S.q){const q=S.q.toLowerCase();rows=rows.filter(b=>(b.name+b.code).toLowerCase().includes(q))}
+  if(S.low)rows=rows.filter(b=>b.par_min!=null&&+b.qty<=+b.par_min);
+  const tot=rows.reduce((a,b)=>a+(b.open_date?+b.value||0:0),0);
+  $('stockT').innerHTML=`<div class="row"><b>${rows.length} รายการ</b><span style="text-align:right">มูลค่า ฿${f0(tot)}</span></div>
+  <table><tr><th>สินค้า</th><th class="n">คงเหลือ</th><th class="n hm">Par</th><th class="n">ทุน/หน่วย</th></tr>
+  ${rows.map(b=>{const lo=b.par_min!=null&&+b.qty<=+b.par_min;return `<tr class="click" onclick="item('${b.code}')"><td>${esc(b.name)}<div class="mute">${b.code} · ${esc(b.category||'')}${b.loc_source==='rule'?' · <span class=warn>ที่เก็บตั้งอัตโนมัติ</span>':''}</div></td>
+   <td class="n ${lo?'low':''}">${S.loc==='front'?'—':b.open_date?f2(b.qty):'<span class="warn">รอยอดตั้งต้น</span>'} <span class="mute">${esc(b.unit)}</span></td>
+   <td class="n mute hm">${b.par_min!=null?f2(b.par_min)+(b.par_max!=null?'–'+f2(b.par_max):''):'—'}</td><td class="n">${f2(b.avg_cost??b.last_price)}</td></tr>`}).join('')}</table>`;
+}
+async function item(code){
+  const b=S.bal.find(x=>x.code===code);
+  openM('<p class="mute">กำลังโหลด…</p>');
+  const mv=await get(`st_moves?select=*&item_code=eq.${code}&order=doc_date.desc,id.desc&limit=60`);
+  const gr=mv.filter(x=>x.kind==='gr');
+  const K={gr:'รับเข้า',issue:'จ่ายออก',open:'ยอดตั้งต้น',adjust:'ปรับยอด',transfer:'โอน'};
+  $('sheet').innerHTML=`<div class="row"><h2 style="flex:5">${esc(b.name)}</h2><button class="btn sec" style="flex:0" onclick="closeM()">✕</button></div>
+  <p class="mute">${b.code} · ${esc(b.category||'')} · หน่วย ${esc(b.unit)} · <span class="tag t-${b.location}">${LOC[b.location]}</span></p>
+  <div class="grid"><div class="kpi"><div class="l">คงเหลือ</div><div class="v">${b.location==='front'?'—':b.open_date?f2(b.qty):'รอ'}</div></div><div class="kpi"><div class="l">ต้นทุนเฉลี่ย</div><div class="v">${f2(b.avg_cost)}</div></div><div class="kpi"><div class="l">ราคาล่าสุด</div><div class="v">${f2(b.last_price)}</div><div class="s">${esc(b.last_gr||'')}</div></div></div>
+  ${S.role==='admin'?`<h3>ตั้งค่า (ผู้ดูแล)</h3>
+   <div class="row"><select id="eLoc">${Object.entries({...LOC,none:'ไม่อยู่สโตร์'}).map(([k,v])=>`<option value="${k}" ${k===b.location?'selected':''}>${v}</option>`).join('')}</select>
+   <input id="eMin" type="number" step="any" placeholder="Par ต่ำสุด" value="${b.par_min??''}"><input id="eMax" type="number" step="any" placeholder="Par สูงสุด" value="${b.par_max??''}"></div>
+   <div class="row" style="margin-top:8px"><input id="eNote" placeholder="หมายเหตุ" value="${esc(b.note||'')}"><button class="btn" style="flex:0" onclick="saveItem('${code}')">บันทึก</button></div>`:''}
+  <h3>ความเคลื่อนไหวล่าสุด</h3><table><tr><th>วันที่</th><th>รายการ</th><th class="n">จำนวน</th><th class="n">ราคา/หน่วย</th></tr>
+  ${mv.map(x=>`<tr><td>${x.doc_date.slice(5)}</td><td>${K[x.kind]} <span class="mute">${esc(x.ref||'')} ${esc(x.vendor?x.vendor.replace(/บริษัท|จำกัด|\(มหาชน\)/g,'').trim():DEPT[x.dept]||'')}</span>${x.flag?`<div class="warn" style="font-size:12px">⚠ ${esc(x.flag)}</div>`:''}</td><td class="n">${f2(x.qty)} <span class="mute">${esc(x.unit||'')}</span></td><td class="n">${f2(x.unit_price)}</td></tr>`).join('')||'<tr><td colspan=4 class="mute">ยังไม่มี</td></tr>'}</table>`;
+}
+async function saveItem(code){try{await rpc('st_set_item',{p_code:code,p_location:$('eLoc').value,p_par_min:$('eMin').value===''?null:+$('eMin').value,p_par_max:$('eMax').value===''?null:+$('eMax').value,p_active:null,p_note:$('eNote').value||null});toast('บันทึกแล้ว');closeM();await load();render()}catch(e){toast(e.message)}}
 
-  function placeholderIcon(name) {
-    return '📦';
-  }
+// ---------- REQUISITION
+async function rReq(){
+  $('p-req').innerHTML='<div class="card mute">กำลังโหลด…</div>';
+  const rq=await get('st_requests?select=*,st_request_lines(*)&status=eq.pending&order=req_date,id');
+  const done=await get('st_requests?select=id,req_date,dept,issued_at,issued_by,status&status=neq.pending&order=id.desc&limit=15');
+  const nm=c=>S.bal.find(b=>b.code===c)||{name:c,unit:''};
+  $('p-req').innerHTML=`<div class="card"><div class="row"><h2>ใบเบิกรอจ่าย (${rq.length})</h2>${S.role?`<button class="btn" style="flex:0;white-space:nowrap" onclick="newReq()">+ เขียนใบเบิก</button>`:''}</div>
+   ${rq.map(r=>`<div class="card" style="background:#faf8f3"><div class="row"><b>${DEPT[r.dept]} · ${r.req_date}</b><span class="mute" style="text-align:right">#${r.id} ${r.source==='bot'?'· จากบอท':''}</span></div>
+     <table>${r.st_request_lines.map(l=>{const it=nm(l.item_code);return `<tr><td>${esc(it.name)}<div class="mute">ขอ ${f2(l.qty_req)} ${esc(it.unit)} · คงเหลือ ${it.open_date?f2(it.qty):'?'}</div></td><td class="n">${S.role?`<input class="qty" type="number" step="any" data-line="${l.id}" data-req="${r.id}" value="${l.qty_req}">`:f2(l.qty_req)}</td></tr>`}).join('')}</table>
+     ${S.role?`<div class="row" style="margin-top:8px"><input id="by${r.id}" placeholder="ชื่อคนจ่าย"><button class="btn" style="flex:0;white-space:nowrap" onclick="issue(${r.id})">✓ ยืนยันจ่าย</button><button class="btn sec" style="flex:0" onclick="cancelReq(${r.id})">ยกเลิก</button></div>`:''}</div>`).join('')||'<p class="mute">ไม่มีใบรอจ่าย</p>'}
+   ${S.role?'':'<p class="mute">ใส่ PIN (มุมขวาบน) เพื่อยืนยันจ่าย</p>'}</div>
+   <div class="card"><h2>ล่าสุด</h2><table>${done.map(r=>`<tr><td>#${r.id} ${DEPT[r.dept]}</td><td>${r.req_date}</td><td>${r.status==='issued'?'จ่ายแล้ว':'ยกเลิก'} <span class="mute">${esc(r.issued_by||'')}</span></td></tr>`).join('')}</table></div>`;
+}
+async function issue(id){const lines=[...document.querySelectorAll(`input[data-req="${id}"]`)].map(i=>({line_id:+i.dataset.line,qty:+i.value||0}));
+  try{await rpc('st_issue_request',{p_id:id,p_lines:lines,p_by:$('by'+id).value||S.role});toast('จ่ายแล้ว ตัดสต๊อกเรียบร้อย');await load();rReq()}catch(e){toast(e.message)}}
+async function cancelReq(id){if(!confirm('ยกเลิกใบเบิก #'+id+' ?'))return;try{await rpc('st_cancel_request',{p_id:id});rReq()}catch(e){toast(e.message)}}
+let NR={};
+function newReq(){NR={};openM(`<div class="row"><h2 style="flex:5">เขียนใบเบิก (สโตร์หลังบ้าน)</h2><button class="btn sec" style="flex:0" onclick="closeM()">✕</button></div>
+  <div class="row"><select id="nrDept">${Object.entries(DEPT).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><input id="nrDate" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
+  <input id="nrQ" style="margin-top:8px" placeholder="ค้นหาสินค้า…" oninput="nrList()"><div id="nrL"></div>
+  <p><button class="btn" onclick="saveReq()">ส่งใบเบิก</button> <span id="nrN" class="mute"></span></p>`);nrList()}
+function nrList(){const q=($('nrQ').value||'').toLowerCase();const rows=S.bal.filter(b=>b.location==='store'&&(!q||(b.name+b.code).toLowerCase().includes(q))).slice(0,q?60:25);
+  $('nrL').innerHTML=`<table>${rows.map(b=>`<tr><td>${esc(b.name)}<div class="mute">${esc(b.unit)} · คงเหลือ ${b.open_date?f2(b.qty):'?'}</div></td><td class="n"><input class="qty" type="number" step="any" min="0" value="${NR[b.code]||''}" oninput="NR['${b.code}']=+this.value;$('nrN').textContent=Object.values(NR).filter(v=>v>0).length+' รายการ'"></td></tr>`).join('')}</table>`}
+async function saveReq(){const lines=Object.entries(NR).filter(([c,q])=>q>0).map(([code,qty])=>({code,qty}));if(!lines.length)return toast('ยังไม่ได้ใส่จำนวน');
+  try{await rpc('st_new_request',{p_date:$('nrDate').value,p_dept:$('nrDept').value,p_lines:lines});toast('ส่งใบเบิกแล้ว');closeM();rReq()}catch(e){toast(e.message)}}
 
-  function render() {
-    const q = document.getElementById('searchBox').value.trim().toLowerCase();
-    const selectedCategory = document.getElementById('categoryFilter').value;
-    let items = allItems.filter(it => {
-      if (showNearParOnly && !it.near_par) return false;
-      if (selectedCategory && it.category !== selectedCategory) return false;
-      if (!q) return true;
-      return (it.name || '').toLowerCase().includes(q) || String(it.itemcode).includes(q);
-    });
+// ---------- IMPORT
+function rImport(){
+  if(S.role!=='admin'){$('p-import').innerHTML='<div class="card"><p>หน้านี้สำหรับผู้ดูแล — ใส่ PIN ที่มุมขวาบน</p></div>';return}
+  const units=S.gr.filter(g=>g.flag);
+  $('p-import').innerHTML=`
+  <div class="card"><h2>1. นำเข้าใบรับจาก TVS</h2><p class="mute">ไฟล์ Export ใบรับ (.xls/.xlsx) — ใบรับที่เคยนำเข้าแล้วจะข้ามให้อัตโนมัติ</p>
+   <input type="file" id="grFile" accept=".xls,.xlsx" onchange="readGR(this.files[0])"><div id="grOut"></div></div>
+  <div class="card"><h2>2. ตั้งยอดตั้งต้น (จากใบนับ)</h2><p class="mute">วางข้อมูล 2 คอลัมน์: รหัส [tab] จำนวน — หรืออัปโหลด Excel ที่มีคอลัมน์ รหัส, จำนวน</p>
+   <div class="row"><select id="opLoc"><option value="store">สโตร์หลังบ้าน</option><option value="bar">สโตร์บาร์</option></select><input id="opDate" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
+   <textarea id="opTxt" rows="5" style="margin-top:8px" placeholder="1101010001	3.5"></textarea>
+   <div class="row" style="margin-top:8px"><input type="file" accept=".xls,.xlsx,.csv" onchange="readOpen(this.files[0])"><button class="btn" style="flex:0;white-space:nowrap" onclick="saveOpen()">บันทึกยอดตั้งต้น</button></div>
+   <p class="mute">ยอดตั้งต้นวันที่ X = ยอดของเช้าวันนั้น · ใบรับ/ใบเบิกตั้งแต่วันนั้นจะบวก/ลบต่อ</p></div>
+  <div class="card"><h2>⚠ ใบรับหน่วยไม่ตรงกับรหัส (${units.length})</h2><p class="mute">ต้องแก้หน่วยใน TVS หรือแก้ใบรับ ไม่งั้นยอด/ราคาเพี้ยน</p>
+   <table>${Object.values(units.reduce((a,g)=>{const k=g.item_code;(a[k]=a[k]||{...g,n:0}).n++;return a},{})).map(g=>{const b=S.bal.find(x=>x.code===g.item_code)||{name:g.item_code};return `<tr class="click" onclick="item('${g.item_code}')"><td>${esc(b.name)}<div class="mute">${g.item_code}</div></td><td class="warn">${esc(g.flag.replace('unit:','รับเป็น '))}</td><td class="n">${g.n} ครั้ง</td></tr>`}).join('')}</table></div>`;
+}
+function sheetRows(file,cb){const r=new FileReader();r.onload=e=>{const wb=XLSX.read(e.target.result,{type:'array',cellDates:true});cb(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:null}))};r.readAsArrayBuffer(file)}
+let GRROWS=[];
+function readGR(file){sheetRows(file,rows=>{
+  // TVS GR export: buyer,date,gr,inv,po,code,name,unit,vat,qty,pre(net),vatamt,amt,price,vendor
+  const d=v=>v instanceof Date?new Date(v.getTime()-v.getTimezoneOffset()*6e4).toISOString().slice(0,10):String(v).slice(0,10);
+  GRROWS=rows.filter(r=>r[2]&&/^GR/i.test(String(r[2]))&&r[5]).map(r=>({date:d(r[1]),gr:String(r[2]),po:r[4],code:String(r[5]).replace(/\.0$/,''),unit:r[7],qty:+r[9],net:+r[10],amount:+r[12],vendor:r[14]}));
+  const gs=new Set(GRROWS.map(r=>r.gr));
+  $('grOut').innerHTML=`<p>${GRROWS.length} บรรทัด · ${gs.size} ใบรับ · ${GRROWS[0]?.date||''} ถึง ${GRROWS.at(-1)?.date||''}</p><button class="btn" onclick="doGR()">นำเข้า</button>`})}
+async function doGR(){try{const r=await rpc('st_import_gr',{p_rows:GRROWS});
+  $('grOut').innerHTML=`<p>✅ ใหม่ ${r.new} · ซ้ำข้าม ${r.dup} · หน้าบ้าน(จ่ายทันที) ${r.front}</p>${r.unknown.length?`<p class="warn">ไม่รู้จักรหัส ${r.unknown.length} บรรทัด (เช่นรหัส 04/03): ${[...new Set(r.unknown.map(u=>u.code))].join(', ')}</p>`:''}${r.unit_mismatch.length?`<p class="warn">หน่วยไม่ตรง ${r.unit_mismatch.length} บรรทัด</p>`:''}`;await load()}catch(e){toast(e.message)}}
+function readOpen(file){sheetRows(file,rows=>{$('opTxt').value=rows.filter(r=>r[0]&&/^\d{10}$/.test(String(r[0]).trim())&&r[1]!=null).map(r=>String(r[0]).trim()+'\t'+r[1]).join('\n')})}
+async function saveOpen(){const rows=$('opTxt').value.split('\n').map(l=>l.trim().split(/[\t,; ]+/)).filter(p=>/^\d{10}$/.test(p[0])&&p[1]!==undefined&&!isNaN(+p[1])).map(p=>({code:p[0],qty:+p[1]}));
+  if(!rows.length)return toast('ไม่พบข้อมูล');if(!confirm(`ตั้งยอด ${rows.length} รายการ ที่ ${LOC[$('opLoc').value]} วันที่ ${$('opDate').value}?`))return;
+  try{const n=await rpc('st_set_open',{p_location:$('opLoc').value,p_date:$('opDate').value,p_rows:rows});toast('บันทึก '+n+' รายการ');await load()}catch(e){toast(e.message)}}
 
-    const listArea = document.getElementById('listArea');
-    if (items.length === 0) {
-      listArea.innerHTML = '<div class="state-msg">ไม่พบรายการที่ค้นหา</div>';
-      return;
-    }
-
-    listArea.innerHTML = items.map(it => {
-      const thumb = it.image_url
-        ? `<img src="${it.image_url}" alt="">`
-        : placeholderIcon(it.name);
-      const badgeClass = it.near_par ? 'near' : 'ok';
-      const badgeText = it.near_par ? 'ใกล้ Par' : 'ปกติ';
-      return `
-        <div class="item-card" data-code="${it.itemcode}">
-          <div class="thumb">${thumb}</div>
-          <div class="item-info">
-            <div class="item-name">${it.name}</div>
-            <div class="item-code">${it.itemcode}</div>
-            ${it.category ? `<div class="item-cat">${it.category}</div>` : ''}
-          </div>
-          <div class="item-stock">
-            <div class="stock-qty">${it.current_stock} <span class="stock-unit">${it.issue_unit || ''}</span></div>
-            <div class="badge ${badgeClass}">${badgeText}</div>
-          </div>
-        </div>
-      `;
-    }).join('');
-
-    listArea.querySelectorAll('.item-card').forEach(card => {
-      card.addEventListener('click', () => openEdit(card.dataset.code));
-    });
-  }
-
-  function populateCategoryFilter() {
-    if (categoriesPopulated) return;
-    const categories = Array.from(new Set(allItems.map(it => it.category).filter(Boolean)));
-    categories.sort((a, b) => a.localeCompare(b, 'th'));
-    const select = document.getElementById('categoryFilter');
-    categories.forEach(cat => {
-      const opt = document.createElement('option');
-      opt.value = cat;
-      opt.textContent = cat;
-      select.appendChild(opt);
-    });
-    categoriesPopulated = true;
-  }
-
-  function updateSummary() {
-    document.getElementById('sumTotal').textContent = allItems.length;
-    document.getElementById('sumNearPar').textContent = allItems.filter(i => i.near_par).length;
-  }
-
-  function openEdit(code) {
-    const item = allItems.find(i => String(i.itemcode) === String(code));
-    if (!item) return;
-    currentEditCode = code;
-    document.getElementById('editName').textContent = item.name;
-    document.getElementById('editCode').textContent = item.itemcode;
-    document.getElementById('editPurchaseUnit').value = item.purchase_unit || '';
-    document.getElementById('editPackSize').value = item.pack_size || 1;
-    document.getElementById('editParLevel').value = item.par_level || 0;
-    document.getElementById('editImageUrl').value = item.image_url || '';
-    document.getElementById('editCategory').value = item.category || '';
-    document.getElementById('editOverlay').classList.add('open');
-  }
-
-  function closeEdit() {
-    document.getElementById('editOverlay').classList.remove('open');
-    currentEditCode = null;
-  }
-
-  async function saveEdit() {
-    const payload = {
-      itemcode: currentEditCode,
-      purchase_unit: document.getElementById('editPurchaseUnit').value,
-      pack_size: document.getElementById('editPackSize').value,
-      par_level: document.getElementById('editParLevel').value,
-      image_url: document.getElementById('editImageUrl').value,
-      category: document.getElementById('editCategory').value
-    };
-    try {
-      const res = await apiGet('updateItemMaster', payload);
-      if (res.error) throw new Error(res.error);
-      showToast('บันทึกแล้ว');
-      closeEdit();
-      loadData();
-    } catch (e) {
-      showToast('บันทึกไม่สำเร็จ: ' + e.message);
-    }
-  }
-
-  async function loadData() {
-    try {
-      const data = await apiGet('getStock');
-      if (data.error) throw new Error(data.error);
-      allItems = data;
-      populateCategoryFilter();
-      updateSummary();
-      render();
-    } catch (e) {
-      document.getElementById('listArea').innerHTML =
-        '<div class="state-msg">โหลดข้อมูลไม่สำเร็จ: ' + e.message + '</div>';
-    }
-  }
-
-  function exportExcel() {
-    if (!allItems.length) {
-      showToast('ยังไม่มีข้อมูลให้ export');
-      return;
-    }
-    const rows = allItems.map(it => ({
-      'รหัสวัตถุดิบ': it.itemcode,
-      'ชื่อ': it.name,
-      'หมวดหมู่': it.category,
-      'หน่วยรับเข้า': it.purchase_unit,
-      'หน่วยเบิก': it.issue_unit,
-      'Pack size': it.pack_size,
-      'สต๊อกคงเหลือ': it.current_stock,
-      'Par level': it.par_level,
-      'สถานะ': it.near_par ? 'ใกล้ Par' : 'ปกติ'
-    }));
-    const ws = XLSX.utils.json_to_sheet(rows);
-    ws['!cols'] = [
-      { wch: 14 }, { wch: 40 }, { wch: 20 }, { wch: 12 }, { wch: 10 },
-      { wch: 10 }, { wch: 14 }, { wch: 10 }, { wch: 10 }
-    ];
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Stock');
-    const dateStr = new Date().toISOString().slice(0, 10);
-    XLSX.writeFile(wb, `shiniji-stock_${dateStr}.xlsx`);
-  }
-
-  document.getElementById('exportBtn').addEventListener('click', exportExcel);
-  document.getElementById('searchBox').addEventListener('input', render);
-  document.getElementById('categoryFilter').addEventListener('change', render);
-  document.getElementById('nearParToggle').addEventListener('click', function () {
-    showNearParOnly = !showNearParOnly;
-    this.classList.toggle('active', showNearParOnly);
-    render();
-  });
-  document.getElementById('cancelEdit').addEventListener('click', closeEdit);
-  document.getElementById('saveEdit').addEventListener('click', saveEdit);
-  document.getElementById('editOverlay').addEventListener('click', e => {
-    if (e.target.id === 'editOverlay') closeEdit();
-  });
-
-  loadData();
+(async()=>{try{await initRole();await load();render()}catch(e){document.querySelector('main').innerHTML='<div class="card">โหลดไม่สำเร็จ: '+esc(e.message)+'</div>'}})();
 </script>
-
 </body>
 </html>

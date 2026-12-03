@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Shiniji Stock — คลังวัตถุดิบ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --bg: #ffffff;
+    --panel: #f3f5f6;
+    --text: #16202a;
+    --text-muted: #5b6b74;
+    --border: #dce1e3;
+    --accent: #1f4e5f;
+    --accent-dark: #163945;
+    --danger: #b23a2e;
+    --danger-bg: #fbeceb;
+    --ok: #3c7a5f;
+    --ok-bg: #eaf3ee;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: 'Kanit', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--accent);
+    color: #fff;
+    padding: 16px 16px 12px;
+  }
+  header h1 {
+    margin: 0 0 12px;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+  }
+  .summary-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+    font-size: 13px;
+  }
+  .summary-pill {
+    background: rgba(255,255,255,0.12);
+    border-radius: 8px;
+    padding: 6px 10px;
+    flex: 1;
+    text-align: center;
+  }
+  .summary-pill b { display: block; font-size: 17px; font-weight: 700; }
+  .controls {
+    display: flex;
+    gap: 8px;
+  }
+  .category-row {
+    margin-top: 8px;
+  }
+  .category-row select {
+    width: 100%;
+    border: none;
+    border-radius: 8px;
+    padding: 9px 10px;
+    font-family: inherit;
+    font-size: 14px;
+    background: #fff;
+    color: var(--text);
+  }
+  .export-row {
+    margin-top: 8px;
+  }
+  .export-btn {
+    width: 100%;
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.5);
+    color: #fff;
+    border-radius: 8px;
+    padding: 9px;
+    font-family: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .export-btn:active { background: rgba(255,255,255,0.22); }
+  .controls input[type="text"] {
+    flex: 1;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-family: inherit;
+    font-size: 15px;
+  }
+  .toggle-btn {
+    border: 1px solid rgba(255,255,255,0.5);
+    background: transparent;
+    color: #fff;
+    border-radius: 8px;
+    padding: 0 14px;
+    font-family: inherit;
+    font-size: 13px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .toggle-btn.active {
+    background: #fff;
+    color: var(--accent-dark);
+    border-color: #fff;
+    font-weight: 600;
+  }
+  main {
+    padding: 12px 16px 80px;
+    max-width: 720px;
+    margin: 0 auto;
+  }
+  .state-msg {
+    text-align: center;
+    color: var(--text-muted);
+    padding: 40px 16px;
+    font-size: 14px;
+  }
+  .item-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    background: #fff;
+  }
+  .item-card:active { background: var(--panel); }
+  .thumb {
+    width: 48px;
+    height: 48px;
+    border-radius: 8px;
+    background: var(--panel);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    overflow: hidden;
+    font-size: 20px;
+  }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .item-info { flex: 1; min-width: 0; }
+  .item-name {
+    font-size: 14px;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .item-code {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .item-cat {
+    display: inline-block;
+    font-size: 10px;
+    color: var(--accent);
+    background: var(--panel);
+    border-radius: 5px;
+    padding: 1px 6px;
+    margin-top: 3px;
+  }
+  .item-stock {
+    text-align: right;
+    flex-shrink: 0;
+  }
+  .stock-qty { font-size: 15px; font-weight: 700; }
+  .stock-unit { font-size: 11px; color: var(--text-muted); }
+  .badge {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 6px;
+    margin-top: 2px;
+  }
+  .badge.near { background: var(--danger-bg); color: var(--danger); }
+  .badge.ok { background: var(--ok-bg); color: var(--ok); }
+
+  /* Edit panel */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(15,23,28,0.45);
+    display: none;
+    align-items: flex-end;
+    z-index: 20;
+  }
+  .overlay.open { display: flex; }
+  .sheet {
+    background: #fff;
+    width: 100%;
+    border-radius: 16px 16px 0 0;
+    padding: 20px;
+    max-height: 85vh;
+    overflow-y: auto;
+  }
+  .sheet h2 {
+    font-size: 16px;
+    margin: 0 0 2px;
+  }
+  .sheet .sheet-code {
+    color: var(--text-muted);
+    font-size: 12px;
+    margin-bottom: 16px;
+  }
+  .field { margin-bottom: 14px; }
+  .field label {
+    display: block;
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+  }
+  .field input {
+    width: 100%;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 14px;
+  }
+  .sheet-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .btn {
+    flex: 1;
+    padding: 12px;
+    border-radius: 8px;
+    border: none;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-secondary { background: var(--panel); color: var(--text); }
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--accent-dark);
+    color: #fff;
+    padding: 10px 18px;
+    border-radius: 20px;
+    font-size: 13px;
+    opacity: 0;
+    transition: opacity 0.2s;
+    z-index: 30;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Shiniji Stock — คลังวัตถุดิบ</h1>
+  <div class="summary-row">
+    <div class="summary-pill">รายการทั้งหมด<b id="sumTotal">—</b></div>
+    <div class="summary-pill">ใกล้ Par<b id="sumNearPar">—</b></div>
+  </div>
+  <div class="controls">
+    <input type="text" id="searchBox" placeholder="ค้นหาชื่อหรือรหัสวัตถุดิบ...">
+    <button class="toggle-btn" id="nearParToggle">ใกล้ Par</button>
+  </div>
+  <div class="category-row">
+    <select id="categoryFilter">
+      <option value="">ทุกหมวดหมู่</option>
+    </select>
+  </div>
+  <div class="export-row">
+    <button class="export-btn" id="exportBtn">📥 Export เป็น Excel</button>
+  </div>
+</header>
+
+<main>
+  <div id="listArea"><div class="state-msg">กำลังโหลดข้อมูล...</div></div>
+</main>
+
+<div class="overlay" id="editOverlay">
+  <div class="sheet">
+    <h2 id="editName">—</h2>
+    <div class="sheet-code" id="editCode">—</div>
+
+    <div class="field">
+      <label>หน่วยรับเข้า (purchase_unit)</label>
+      <input type="text" id="editPurchaseUnit">
+    </div>
+    <div class="field">
+      <label>Pack size (1 หน่วยรับเข้า = กี่หน่วยเบิก)</label>
+      <input type="number" id="editPackSize" min="1" step="1">
+    </div>
+    <div class="field">
+      <label>Par level (หน่วยเบิก)</label>
+      <input type="number" id="editParLevel" min="0" step="0.01">
+    </div>
+    <div class="field">
+      <label>ลิงก์รูปภาพ (image URL)</label>
+      <input type="text" id="editImageUrl" placeholder="วางลิงก์รูปจาก Google Drive ที่นี่">
+    </div>
+    <div class="field">
+      <label>หมวดหมู่</label>
+      <input type="text" id="editCategory">
+    </div>
+
+    <div class="sheet-actions">
+      <button class="btn btn-secondary" id="cancelEdit">ยกเลิก</button>
+      <button class="btn btn-primary" id="saveEdit">บันทึก</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  // ตั้งค่า URL ของ Apps Script Web App ที่ deploy ไว้
+  const API_URL = 'https://script.google.com/macros/s/AKfycby9oNF_R8AJ9qnWt9Pd2q344yeqkKWI_O8NlG7kQfSXBySxSopbDo5H9BVDfNTR35Iy/exec';
+
+  let allItems = [];
+  let showNearParOnly = false;
+  let currentEditCode = null;
+  let categoriesPopulated = false;
+
+  function b64(obj) {
+    return btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
+  }
+
+  async function apiGet(action, payload) {
+    let url = API_URL + '?action=' + encodeURIComponent(action);
+    if (payload) url += '&payload=' + encodeURIComponent(b64(payload));
+    const res = await fetch(url);
+    return res.json();
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2000);
+  }
+
+  function placeholderIcon(name) {
+    return '📦';
+  }
+
+  function render() {
+    const q = document.getElementById('searchBox').value.trim().toLowerCase();
+    const selectedCategory = document.getElementById('categoryFilter').value;
+    let items = allItems.filter(it => {
+      if (showNearParOnly && !it.near_par) return false;
+      if (selectedCategory && it.category !== selectedCategory) return false;
+      if (!q) return true;
+      return (it.name || '').toLowerCase().includes(q) || String(it.itemcode).includes(q);
+    });
+
+    const listArea = document.getElementById('listArea');
+    if (items.length === 0) {
+      listArea.innerHTML = '<div class="state-msg">ไม่พบรายการที่ค้นหา</div>';
+      return;
+    }
+
+    listArea.innerHTML = items.map(it => {
+      const thumb = it.image_url
+        ? `<img src="${it.image_url}" alt="">`
+        : placeholderIcon(it.name);
+      const badgeClass = it.near_par ? 'near' : 'ok';
+      const badgeText = it.near_par ? 'ใกล้ Par' : 'ปกติ';
+      return `
+        <div class="item-card" data-code="${it.itemcode}">
+          <div class="thumb">${thumb}</div>
+          <div class="item-info">
+            <div class="item-name">${it.name}</div>
+            <div class="item-code">${it.itemcode}</div>
+            ${it.category ? `<div class="item-cat">${it.category}</div>` : ''}
+          </div>
+          <div class="item-stock">
+            <div class="stock-qty">${it.current_stock} <span class="stock-unit">${it.issue_unit || ''}</span></div>
+            <div class="badge ${badgeClass}">${badgeText}</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    listArea.querySelectorAll('.item-card').forEach(card => {
+      card.addEventListener('click', () => openEdit(card.dataset.code));
+    });
+  }
+
+  function populateCategoryFilter() {
+    if (categoriesPopulated) return;
+    const categories = Array.from(new Set(allItems.map(it => it.category).filter(Boolean)));
+    categories.sort((a, b) => a.localeCompare(b, 'th'));
+    const select = document.getElementById('categoryFilter');
+    categories.forEach(cat => {
+      const opt = document.createElement('option');
+      opt.value = cat;
+      opt.textContent = cat;
+      select.appendChild(opt);
+    });
+    categoriesPopulated = true;
+  }
+
+  function updateSummary() {
+    document.getElementById('sumTotal').textContent = allItems.length;
+    document.getElementById('sumNearPar').textContent = allItems.filter(i => i.near_par).length;
+  }
+
+  function openEdit(code) {
+    const item = allItems.find(i => String(i.itemcode) === String(code));
+    if (!item) return;
+    currentEditCode = code;
+    document.getElementById('editName').textContent = item.name;
+    document.getElementById('editCode').textContent = item.itemcode;
+    document.getElementById('editPurchaseUnit').value = item.purchase_unit || '';
+    document.getElementById('editPackSize').value = item.pack_size || 1;
+    document.getElementById('editParLevel').value = item.par_level || 0;
+    document.getElementById('editImageUrl').value = item.image_url || '';
+    document.getElementById('editCategory').value = item.category || '';
+    document.getElementById('editOverlay').classList.add('open');
+  }
+
+  function closeEdit() {
+    document.getElementById('editOverlay').classList.remove('open');
+    currentEditCode = null;
+  }
+
+  async function saveEdit() {
+    const payload = {
+      itemcode: currentEditCode,
+      purchase_unit: document.getElementById('editPurchaseUnit').value,
+      pack_size: document.getElementById('editPackSize').value,
+      par_level: document.getElementById('editParLevel').value,
+      image_url: document.getElementById('editImageUrl').value,
+      category: document.getElementById('editCategory').value
+    };
+    try {
+      const res = await apiGet('updateItemMaster', payload);
+      if (res.error) throw new Error(res.error);
+      showToast('บันทึกแล้ว');
+      closeEdit();
+      loadData();
+    } catch (e) {
+      showToast('บันทึกไม่สำเร็จ: ' + e.message);
+    }
+  }
+
+  async function loadData() {
+    try {
+      const data = await apiGet('getStock');
+      if (data.error) throw new Error(data.error);
+      allItems = data;
+      populateCategoryFilter();
+      updateSummary();
+      render();
+    } catch (e) {
+      document.getElementById('listArea').innerHTML =
+        '<div class="state-msg">โหลดข้อมูลไม่สำเร็จ: ' + e.message + '</div>';
+    }
+  }
+
+  function exportExcel() {
+    if (!allItems.length) {
+      showToast('ยังไม่มีข้อมูลให้ export');
+      return;
+    }
+    const rows = allItems.map(it => ({
+      'รหัสวัตถุดิบ': it.itemcode,
+      'ชื่อ': it.name,
+      'หมวดหมู่': it.category,
+      'หน่วยรับเข้า': it.purchase_unit,
+      'หน่วยเบิก': it.issue_unit,
+      'Pack size': it.pack_size,
+      'สต๊อกคงเหลือ': it.current_stock,
+      'Par level': it.par_level,
+      'สถานะ': it.near_par ? 'ใกล้ Par' : 'ปกติ'
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 14 }, { wch: 40 }, { wch: 20 }, { wch: 12 }, { wch: 10 },
+      { wch: 10 }, { wch: 14 }, { wch: 10 }, { wch: 10 }
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Stock');
+    const dateStr = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `shiniji-stock_${dateStr}.xlsx`);
+  }
+
+  document.getElementById('exportBtn').addEventListener('click', exportExcel);
+  document.getElementById('searchBox').addEventListener('input', render);
+  document.getElementById('categoryFilter').addEventListener('change', render);
+  document.getElementById('nearParToggle').addEventListener('click', function () {
+    showNearParOnly = !showNearParOnly;
+    this.classList.toggle('active', showNearParOnly);
+    render();
+  });
+  document.getElementById('cancelEdit').addEventListener('click', closeEdit);
+  document.getElementById('saveEdit').addEventListener('click', saveEdit);
+  document.getElementById('editOverlay').addEventListener('click', e => {
+    if (e.target.id === 'editOverlay') closeEdit();
+  });
+
+  loadData();
+</script>
+
+</body>
+</html>
