@@ -39,7 +39,7 @@ async function lineImage(id: string): Promise<{ b64: string; mime: string }> {
 
 const PROMPT = `This is a photo of a printed stock form from a Japanese restaurant (Thai language).
 Top-right corner has a form ID box: one of REQ-SERVICE, REQ-HOT, REQ-COLD, REQ-BAR, CNT-STORE, CNT-BAR, FRT-COLD, FRT-HOT. If none is visible, form_id = null.
-Each table row has: row number (#), item name with a 10-digit item code printed small after the name, unit, and handwritten number box(es) on the right. FRT forms have two boxes: whole units, and leftover grams/partial (put leftover in "partial", as a number in the SAME unit if it is a fraction like 0.5, otherwise grams).
+Each table row has: row number (#), a 10-digit item code column (bold), item name, unit, and handwritten number box(es) on the right. FRT forms have two boxes: whole units, and leftover grams/partial (put leftover in "partial", as a number in the SAME unit if it is a fraction like 0.5, otherwise grams).
 Read ONLY rows whose number box has a handwritten number. Ignore empty boxes, crossed-out values use the corrected value.
 For handwritten extra rows without a printed code, set code=null and copy the handwritten item name.
 Also read the handwritten date (convert to YYYY-MM-DD, Thai Buddhist years minus 543) and the person's name if written.

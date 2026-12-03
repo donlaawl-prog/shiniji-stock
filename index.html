@@ -195,8 +195,8 @@ function printForm(type,key){
   const title=type==='front'?`ใบนับหน้าบ้าน · ${DEPT[key]} (นับทุกคืน)`:type==='req'?`ใบเบิก สโตร์หลังบ้าน · ฝ่าย${DEPT[key]}`:`ใบนับ ${LOC[key]}`;
   const fid=(type==='req'?'REQ-':type==='front'?'FRT-':'CNT-')+key.toUpperCase();const two=type==='front';
   let n=0;const g={};rows.forEach(b=>(g[b.category||'อื่นๆ']=g[b.category||'อื่นๆ']||[]).push(b));
-  const body=Object.entries(g).map(([c,a])=>`<tr class="cat"><td colspan=${two?5:4}>${esc(c)}</td></tr>`+a.map(b=>`<tr><td class="no">${++n}</td><td>${esc(b.name)}<span class="cd">${b.code}</span></td><td class="u">${esc(b.unit)}</td><td class="box"></td>${two?'<td class="box2"></td>':''}</tr>`).join('')).join('');
-  const extra=Array.from({length:6},()=>`<tr><td class="no">${++n}</td><td style="height:30px"></td><td class="u"></td><td class="box"></td>${two?'<td class="box2"></td>':''}</tr>`).join('');
+  const body=Object.entries(g).map(([c,a])=>`<tr class="cat"><td colspan=${two?6:5}>${esc(c)}</td></tr>`+a.map(b=>`<tr><td class="no">${++n}</td><td class="cc">${b.code}</td><td>${esc(b.name)}</td><td class="u">${esc(b.unit)}</td><td class="box"></td>${two?'<td class="box2"></td>':''}</tr>`).join('')).join('');
+  const extra=Array.from({length:6},()=>`<tr><td class="no">${++n}</td><td class="cc"></td><td style="height:30px"></td><td class="u"></td><td class="box"></td>${two?'<td class="box2"></td>':''}</tr>`).join('');
   const w=window.open('','_blank');w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet"><style>
   @page{size:A4;margin:10mm}body{font-family:Sarabun,sans-serif;font-size:12px;margin:0}
   .hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #000;padding-bottom:4px;margin-bottom:6px}
@@ -204,10 +204,10 @@ function printForm(type,key){
   .meta{font-size:14px;margin:6px 0 8px}.meta span{display:inline-block;border-bottom:1px solid #000;min-width:140px}
   table{width:100%;border-collapse:collapse}td{border:1px solid #000;padding:3px 5px}tr{page-break-inside:avoid}
   .cat td{background:#ddd;font-weight:700}.no{width:28px;text-align:center;font-weight:700}.u{width:52px;text-align:center}
-  .box{width:90px}.box2{width:80px}.cd{color:#666;font-size:10px;margin-left:6px}.ft{margin-top:10px;font-size:13px}
+  .box{width:90px}.box2{width:80px}.cc{width:92px;font:700 12px monospace;letter-spacing:.5px;text-align:center}.ft{margin-top:10px;font-size:13px}
   </style></head><body><div class="hd"><h1>${title}</h1><div class="fid">${fid}</div></div>
   <div class="meta">วันที่ <span></span> &nbsp; ${type==='req'?'ผู้เบิก':'ผู้นับ'} <span></span></div>
-  <table><tr style="font-weight:700"><td class="no">#</td><td>รายการ</td><td class="u">หน่วย</td><td class="box">${type==='req'?'จำนวนเบิก':two?'เต็ม (หน่วย)':'จำนวนนับ'}</td>${two?'<td class="box2">เศษ (กรัม)</td>':''}</tr>${body}<tr class="cat"><td colspan=${two?5:4}>นอกรายการ (เขียนชื่อ)</td></tr>${extra}</table>
+  <table><tr style="font-weight:700"><td class="no">#</td><td class="cc">รหัส</td><td>รายการ</td><td class="u">หน่วย</td><td class="box">${type==='req'?'จำนวนเบิก':two?'เต็ม (หน่วย)':'จำนวนนับ'}</td>${two?'<td class="box2">เศษ (กรัม)</td>':''}</tr>${body}<tr class="cat"><td colspan=${two?6:5}>นอกรายการ (เขียนชื่อ)</td></tr>${extra}</table>
   <div class="ft">เขียนเฉพาะตัวเลขในช่อง · ไม่เบิก/ไม่มี เว้นว่าง · ถ่ายรูปให้เห็นทั้งหน้าและรหัส ${fid} มุมขวาบน</div>
   <script>setTimeout(()=>print(),600)<\/script></body></html>`);w.document.close()}
 
