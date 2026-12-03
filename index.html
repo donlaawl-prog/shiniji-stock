@@ -201,7 +201,7 @@ function beep(){try{const a=new (window.AudioContext||window.webkitAudioContext)
 setInterval(()=>{if(S.page==='req'&&!$('modal').classList.contains('on'))rReq(true).catch(()=>{})},30000);
 // ---------- PRINT FORMS
 function printForm(type,key){
-  const rows=type==='front'?FI.filter(x=>x.station===key).map(x=>{const b=S.bal.find(y=>y.code===x.item_code);return b&&{...b,unit:x.count_unit||b.unit}}).filter(Boolean):type==='req'?deptList(key):S.bal.filter(b=>b.location===key).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||a.code.localeCompare(b.code));
+  const rows=type==='front'?FI.filter(x=>x.station===key).map(x=>{const b=S.bal.find(y=>y.code===x.item_code);return b&&{...b,unit:x.count_unit||b.unit}}).filter(Boolean):type==='req'?deptList(key):S.bal.filter(b=>b.location===key&&(+b.qty!==0||b.last_gr)).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||a.code.localeCompare(b.code));
   const title=type==='front'?`ใบนับหน้าบ้าน · ${DEPT[key]} (นับทุกคืน)`:type==='req'?`ใบเบิก สโตร์หลังบ้าน · ฝ่าย${DEPT[key]}`:`ใบนับ ${LOC[key]}`;
   const fid=(type==='req'?'REQ-':type==='front'?'FRT-':'CNT-')+key.toUpperCase();const two=type==='front';
   let n=0;const g={};rows.forEach(b=>(g[b.category||'อื่นๆ']=g[b.category||'อื่นๆ']||[]).push(b));
