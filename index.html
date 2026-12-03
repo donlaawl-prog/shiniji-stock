@@ -222,9 +222,15 @@ function rImport(){
    <textarea id="opTxt" rows="5" style="margin-top:8px" placeholder="1101010001	3.5"></textarea>
    <div class="row" style="margin-top:8px"><input type="file" accept=".xls,.xlsx,.csv" onchange="readOpen(this.files[0])"><button class="btn" style="flex:0;white-space:nowrap" onclick="saveOpen()">บันทึกยอดตั้งต้น</button></div>
    <p class="mute">ยอดตั้งต้นวันที่ X = ยอดของเช้าวันนั้น · ใบรับ/ใบเบิกตั้งแต่วันนั้นจะบวก/ลบต่อ</p></div>
+  <div class="card"><h2>🤖 ตั้งค่าบอท LINE</h2><p class="mute">วางรหัสจาก LINE Developers / Google AI Studio แล้วกดบันทึกทีละช่อง · รหัสถูกเก็บแบบปิด ไม่แสดงกลับ</p>
+   <div id="secSt" class="mute"></div>
+   ${[['GEMINI_API_KEY','Gemini API key'],['LINE_CHANNEL_SECRET','LINE Channel secret'],['LINE_CHANNEL_ACCESS_TOKEN','LINE Channel access token']].map(([k,l])=>`<div class="row" style="margin-top:8px"><input type="password" id="sec_${k}" placeholder="${l}" autocomplete="off"><button class="btn" style="flex:0;white-space:nowrap" onclick="saveSec('${k}')">บันทึก</button></div>`).join('')}
+   <p class="mute" style="margin-top:10px">Webhook URL (ใส่ใน LINE):<br><b style="word-break:break-all">${SB}/functions/v1/line-bot</b></p></div>
   <div class="card"><h2>⚠ ใบรับหน่วยไม่ตรงกับรหัส (${units.length})</h2><p class="mute">ต้องแก้หน่วยใน TVS หรือแก้ใบรับ ไม่งั้นยอด/ราคาเพี้ยน</p>
-   <table>${Object.values(units.reduce((a,g)=>{const k=g.item_code;(a[k]=a[k]||{...g,n:0}).n++;return a},{})).map(g=>{const b=S.bal.find(x=>x.code===g.item_code)||{name:g.item_code};return `<tr class="click" onclick="item('${g.item_code}')"><td>${esc(b.name)}<div class="mute">${g.item_code}</div></td><td class="warn">${esc(g.flag.replace('unit:','รับเป็น '))}</td><td class="n">${g.n} ครั้ง</td></tr>`}).join('')}</table></div>`;
+   <table>${Object.values(units.reduce((a,g)=>{const k=g.item_code;(a[k]=a[k]||{...g,n:0}).n++;return a},{})).map(g=>{const b=S.bal.find(x=>x.code===g.item_code)||{name:g.item_code};return `<tr class="click" onclick="item('${g.item_code}')"><td>${esc(b.name)}<div class="mute">${g.item_code}</div></td><td class="warn">${esc(g.flag.replace('unit:','รับเป็น '))}</td><td class="n">${g.n} ครั้ง</td></tr>`}).join('')}</table></div>`;secStatus();
 }
+async function secStatus(){try{const r=await rpc('st_secret_status',{});const m=Object.fromEntries(r.map(x=>[x.name,x.updated_at]));$('secSt').innerHTML=['GEMINI_API_KEY','LINE_CHANNEL_SECRET','LINE_CHANNEL_ACCESS_TOKEN'].map(k=>`${m[k]?'✅':'⬜'} ${k}${m[k]?' · '+m[k].slice(0,16).replace('T',' '):''}`).join('<br>')}catch(e){}}
+async function saveSec(k){const v=$('sec_'+k).value.trim();if(!v)return toast('ยังไม่ได้วาง');try{await rpc('st_set_secret',{p_name:k,p_value:v});$('sec_'+k).value='';toast('บันทึกแล้ว');secStatus()}catch(e){toast(e.message)}}
 function sheetRows(file,cb){const r=new FileReader();r.onload=e=>{const wb=XLSX.read(e.target.result,{type:'array',cellDates:true});cb(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:null}))};r.readAsArrayBuffer(file)}
 let GRROWS=[];
 function readGR(file){sheetRows(file,rows=>{
