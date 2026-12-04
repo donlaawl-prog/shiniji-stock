@@ -73,6 +73,40 @@ const f = (n: number) => Number(n).toLocaleString("th-TH", { maximumFractionDigi
 const short = (s: string) => (s ?? "").replace(/^\[\d+\]\s*/, "").replace(/\s*\(.*$/, "");
 const vshort = (s: string) => (s ?? "-").replace(/บริษัท|จำกัด|\(มหาชน\)|ห้างหุ้นส่วน/g, "").trim();
 
+// ---------- PO (PDF from purchasing) → st_po / st_po_lines
+const PO_PROMPT = `This file is a Purchase Order (ใบสั่งซื้อ) PDF from a Thai restaurant's purchasing system (TVS). If it is NOT a purchase order, return {"is_po":false}.
+Otherwise extract: PO number (like PO2600821), supplier/vendor name exactly as printed, PO date (YYYY-MM-DD; convert Thai Buddhist year 2569 → 2026), every line item: product code as printed, item name, quantity, unit, unit price (before VAT), line amount (before VAT), and the total before VAT.
+If the PDF contains several POs, return them all.
+Return JSON {"is_po":boolean,"pos":[{"po_no":string,"supplier":string,"po_date":string|null,"total":number|null,"lines":[{"code":string|null,"name":string,"qty":number,"unit":string|null,"price":number|null,"amount":number|null}]}]}`;
+async function handlePO(ev: any, gid: string) {
+  const file = await lineImage(ev.message.id);
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI}`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ contents: [{ parts: [{ text: PO_PROMPT }, { inline_data: { mime_type: "application/pdf", data: file.b64 } }] }], generationConfig: { responseMimeType: "application/json", temperature: 0 } }),
+  });
+  const j = await r.json(); const t = j?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!t) throw new Error("Gemini PO: " + JSON.stringify(j).slice(0, 300));
+  const res = JSON.parse(t);
+  await log({ group_id: gid, user_id: ev.source.userId ?? null, msg_type: "po", result: res });
+  if (!res.is_po || !res.pos?.length) return null;
+  const out: string[] = [];
+  for (const p of res.pos) {
+    if (!p.po_no) continue;
+    await sb("st_po", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ po_no: p.po_no, supplier: p.supplier, po_date: p.po_date, total: p.total, group_id: gid, message_id: ev.message.id, file_name: ev.message.fileName ?? null, raw: p }) });
+    await sb(`st_po_lines?po_no=eq.${encodeURIComponent(p.po_no)}`, { method: "DELETE" });
+    const lines = [];
+    for (const [k, l] of (p.lines ?? []).entries()) {
+      const code = await rpc("st_match_item", { p_code: l.code ?? "", p_name: l.name ?? "" }).catch(() => null);
+      lines.push({ po_no: p.po_no, line: k + 1, code_printed: l.code, item_code: code, name: l.name, qty: l.qty, unit: l.unit, price: l.price, amount: l.amount });
+    }
+    if (lines.length) await sb("st_po_lines", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(lines) });
+    const miss = lines.filter((l) => !l.item_code).length;
+    out.push(`📄 ${p.po_no} · ${vshort(p.supplier)} · ${lines.length} รายการ${p.total ? ` · ฿${f(p.total)}` : ""}${miss ? ` (จับคู่รหัสไม่ได้ ${miss})` : ""}`);
+  }
+  return out.length ? "เก็บ PO แล้ว ✅\n" + out.join("\n") : null;
+}
+const isPdf = (m: any) => m.type === "file" && /\.pdf$/i.test(m.fileName ?? "");
+
 async function handleImage(ev: any) {
   const img = await lineImage(ev.message.id);
   const form = await readForm(img);
@@ -139,6 +173,7 @@ const HELP = `🤖 คำสั่งบอท Shiniji Store
 • ต้องสั่ง — ของที่ต่ำกว่า Min แยกตามซัพ
 • ยอดซื้อ หรือ ยอดซื้อ [ชื่อซัพ] — เดือนนี้เทียบเดือนก่อน
 • ส่งรูปใบเบิก/ใบนับที่พิมพ์จากระบบ — บอทอ่านให้
+• ส่งไฟล์ PO (PDF) — บอทเก็บไว้เทียบกับใบรับ
 🔗 ${APP}`;
 
 async function handleText(t: string): Promise<string | null> {
@@ -202,10 +237,14 @@ Deno.serve(async (req) => {
         if (ev.message.type === "text" && ev.message.text.trim() === "/id") { await reply(ev.replyToken, `group: ${gid}\nสถานะ: ${g.role}`); continue; }
         if (g.role === "supplier") {
           await sb("st_line_msgs", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ group_id: gid, user_id: ev.source.userId ?? null, msg_type: ev.message.type, text: ev.message.text ?? ev.message.fileName ?? null, message_id: ev.message.id }) });
+          if (isPdf(ev.message)) await handlePO(ev, gid).catch((e) => log({ msg_type: "error", payload: ev, result: { error: String(e) } }));
           continue; // silent capture
         }
         if (g.role !== "internal" && g.role !== "summary") continue; // unset/off: silent
-        if (ev.message.type === "image") {
+        if (isPdf(ev.message)) {
+          const out = await handlePO(ev, gid);
+          if (out) await reply(ev.replyToken, out);
+        } else if (ev.message.type === "image") {
           const out = await handleImage(ev);
           if (out) await reply(ev.replyToken, out);
         } else if (ev.message.type === "text") {

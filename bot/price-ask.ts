@@ -136,6 +136,41 @@ async function par(sendTo?: string, dowOverride?: number) {
   return { sent_to: targets.length, items: nToday + nUrg, today: nToday, urgent: nUrg, red: rows.filter((r) => r.red).length, messages: msgs.length, preview: sendTo === "none" ? msgs : undefined };
 }
 
+// Weekly purchasing report: GR totals, PO vs GR, suspicious issues/usage → summary groups (Mon 09:30)
+async function weekly(sendTo?: string, from?: string, to?: string) {
+  const r: any = await rpc("st_weekly_report", { p_from: from ?? null, p_to: to ?? null });
+  const dd = (s: string) => { const [y, m, d] = s.split("-"); return `${+d}/${+m}`; };
+  const pct = (a: number, b: number) => (b ? `${a >= b ? "🔺+" : "🔻"}${(((a - b) / b) * 100).toFixed(0)}%` : "");
+  const L: Record<string, string> = { store: "สโตร์", bar: "บาร์", front: "หน้าบ้าน" };
+  const D: Record<string, string> = { service: "บริการ", hot: "ครัวร้อน", cold: "ครัวเย็น", bar: "บาร์" };
+  const out: string[] = [];
+  out.push(`📦 สรุปจัดซื้อ ${dd(r.from)}–${dd(r.to)}\nยอดรับจริง ฿${f(r.total ?? 0)} ${pct(r.total ?? 0, r.prev_total ?? 0)} (สัปดาห์ก่อน ฿${f(r.prev_total ?? 0)})\n` +
+    Object.entries(r.by_loc ?? {}).map(([k, v]) => `${L[k] ?? k} ฿${f(v as number)}`).join(" · "));
+  if (r.top_vendors?.length) out.push("🏪 ซัพยอดสูงสุด\n" + r.top_vendors.map((x: any, i: number) => `${i + 1}. ${vshort(x.vendor)} ฿${f(x.amt)}`).join("\n"));
+  if (r.top_items?.length) out.push("🥩 รายการจ่ายเยอะสุด\n" + r.top_items.map((x: any, i: number) => `${i + 1}. ${short(x.name)} ${f(x.qty)} ${x.unit} ฿${f(x.amt)}`).join("\n"));
+  const po: string[] = [];
+  if (!r.po_files) po.push("(ยังไม่มีไฟล์ PO ในระบบสัปดาห์นี้ — ส่ง PDF PO เข้ากลุ่มนี้ บอทจะเก็บให้)");
+  for (const x of r.short ?? []) po.push(`• ${x.po_no} ${vshort(x.vendor)}: ${short(x.name)} สั่ง ${f(x.po_qty)} รับ ${f(x.gr_qty)} ${x.unit ?? ""} (${x.gr_qty < x.po_qty ? "ขาด" : "เกิน"} ${f(Math.abs(x.gr_qty - x.po_qty))})`);
+  for (const x of r.price_diff ?? []) po.push(`• ${x.po_no} ${short(x.name)}: ราคา PO ${f(x.po_price)} → รับจริง ${f(x.gr_price)} (${pct(x.gr_price, x.po_price)})`);
+  for (const x of r.item_missing ?? []) po.push(`• ${x.po_no} ${short(x.name)}: อยู่ใน PO ${f(x.po_qty)} แต่ไม่มีในใบรับ`);
+  if (r.gr_no_po?.length) po.push(`• มีใบรับแต่ไม่พบไฟล์ PO: ${r.gr_no_po.map((x: any) => `${x.po_no} (${vshort(x.vendor)})`).join(", ")}`);
+  if (r.po_not_received?.length) po.push(`• PO ยังไม่มีใบรับ: ${r.po_not_received.map((x: any) => `${x.po_no} (${vshort(x.vendor)} ${dd(x.po_date)})`).join(", ")}`);
+  if (r.po_files && po.length === 0) po.push("✅ PO กับใบรับตรงกัน");
+  out.push("🔍 PO เทียบใบรับ\n" + po.join("\n"));
+  const sus: string[] = [];
+  for (const x of r.usage_spike ?? []) sus.push(`• ${D[x.dept] ?? x.dept} เบิก ${short(x.name)} ${f(x.wk)} ${x.unit} (ปกติ ~${f(x.avg4)}/สัปดาห์ · ${x.x} เท่า)`);
+  for (const x of r.odd_dept ?? []) sus.push(`• ${D[x.dept] ?? x.dept} เบิก ${short(x.name)} ${f(x.wk)} ${x.unit} — ไม่อยู่ในรายการที่แผนกนี้ใช้`);
+  for (const x of r.front_spike ?? []) sus.push(`• หน้าบ้านใช้ ${short(x.name)} ${f(x.wk)} ${x.unit} (ปกติ ~${f(x.avg4)}/สัปดาห์)`);
+  for (const x of r.front_negative ?? []) sus.push(`• หน้าบ้าน ${short(x.name)} ${dd(x.count_date)}: ยอดนับเพิ่มขึ้น ${f(-x.used)} ${x.unit} ทั้งที่ไม่มีของเข้า`);
+  out.push("⚠️ เบิก/ใช้ น่าสงสัย\n" + (sus.length ? sus.join("\n") : "✅ ไม่พบจุดผิดปกติ (ข้อมูลเบิก/นับยังน้อย จะแม่นขึ้นเมื่อใช้ระบบครบ 4 สัปดาห์)"));
+  const msgs: string[] = []; let cur = "";
+  for (const b of out) { if (cur && (cur + "\n\n" + b).length > 4500) { msgs.push(cur); cur = b; } else cur = cur ? cur + "\n\n" + b : b; }
+  cur += `\n\n🔗 ${APP}`; msgs.push(cur);
+  const targets: string[] = sendTo === "none" ? [] : sendTo ? [sendTo] : (await sb(`st_groups?select=group_id&role=eq.summary&left_at=is.null`)).map((g: any) => g.group_id);
+  for (const t of targets) await push(t, msgs.slice(0, 5));
+  return { sent_to: targets.length, messages: msgs.length, preview: sendTo === "none" ? msgs : undefined };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   try {
@@ -146,6 +181,7 @@ Deno.serve(async (req) => {
     if (!ok) return json({ error: "unauthorized" }, 401);
     if (body.mode === "ask") return json({ ok: true, result: await ask(body.group_id) });
     if (body.mode === "summary") return json({ ok: true, result: await summary(body.send_to) });
+    if (body.mode === "weekly") return json({ ok: true, result: await weekly(body.send_to, body.from, body.to) });
     if (body.mode === "par") return json({ ok: true, result: await par(body.send_to, body.dow) });
     return json({ error: "mode" }, 400);
   } catch (e) { return json({ error: String(e) }, 500); }
