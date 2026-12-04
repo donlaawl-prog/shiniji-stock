@@ -145,7 +145,7 @@ function rStockT(){
   $('stockT').innerHTML=`<div class="row"><b>${rows.length} รายการ</b><span style="text-align:right">มูลค่า ฿${f0(tot)}</span></div>
   <table><tr><th>สินค้า</th><th class="n">คงเหลือ</th><th class="n hm">Par</th><th class="n">ทุน/หน่วย</th></tr>
   ${rows.map(b=>{const lo=b.par_min!=null&&+b.qty<=+b.par_min;return `<tr class="click" onclick="item('${b.code}')"><td>${esc(b.name)}<div class="mute">${b.code} · ${esc(b.category||'')}${b.loc_source==='rule'?' · <span class=warn>ที่เก็บตั้งอัตโนมัติ</span>':''}</div></td>
-   <td class="n ${lo?'low':''}">${S.loc==='front'?'—':b.open_date?f2(b.qty):'<span class="warn">รอยอดตั้งต้น</span>'} <span class="mute">${esc(b.unit)}</span></td>
+   <td class="n ${lo?'low':''}">${b.auto_to&&!b.open_date?`<span class="mute">เบิกเลย → ${ST[b.auto_to]}</span>`:b.open_date?f2(b.qty):'<span class="warn">รอยอดตั้งต้น</span>'} <span class="mute">${esc(b.unit)}</span></td>
    <td class="n mute hm">${b.par_min!=null?f2(b.par_min)+(b.par_max!=null?'–'+f2(b.par_max):''):'—'}</td><td class="n">${f2(b.avg_cost??b.last_price)}</td></tr>`}).join('')}</table>`;
 }
 async function item(code){
