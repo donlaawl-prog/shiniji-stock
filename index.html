@@ -178,6 +178,7 @@ async function rReq(quiet){
      <div class="mute" style="margin-top:4px">ผู้เบิก: ${esc(r.requested_by||r.note||'-')}</div>${canIssue()?`<div class="row" style="margin-top:8px"><button class="btn" style="flex:0;white-space:nowrap" onclick="issue(${r.id})">✓ ยืนยันจ่าย</button><button class="btn sec" style="flex:0" onclick="cancelReq(${r.id})">ยกเลิก</button></div>`:''}</div>`).join('')||'<p class="mute">ไม่มีใบรอจ่าย</p>'}
    ${S.me?'':'<p class="mute">กด "เข้าสู่ระบบ" มุมขวาบน ด้วยรหัสพนักงาน</p>'}</div>
    <div class="card noprint"><h2>🖨️ พิมพ์ใบเบิก / ใบนับ</h2><div class="chips">${Object.entries(DEPT).map(([k,v])=>`<button class="chip" onclick="printForm('req','${k}')">ใบเบิก ${v}</button>`).join('')}<button class="chip" onclick="printForm('count','store')">ใบนับ สโตร์หลังบ้าน</button><button class="chip" onclick="printForm('count','bar')">ใบนับ สโตร์บาร์</button><button class="chip" onclick="printForm('front','cold')">ใบนับหน้าบ้าน ครัวเย็น</button><button class="chip" onclick="printForm('front','hot')">ใบนับหน้าบ้าน ครัวร้อน</button></div></div>
+   ${canIssue()||S.me?.is_admin||(S.me?.req_depts||[]).some(d=>d==='cold'||d==='hot')?`<div class="card noprint"><h2>✍️ กรอกใบนับลงระบบ</h2><p class="mute">นับบนใบที่พิมพ์ไปก่อน เสร็จแล้วมากรอกตรงนี้ เลขข้อตรงกับในใบ</p><div class="chips">${canIssue()?`<button class="chip" onclick="cntForm('store')">สโตร์หลังบ้าน</button><button class="chip" onclick="cntForm('bar')">สโตร์บาร์</button>`:''}<button class="chip" onclick="cntForm('front','cold')">หน้าบ้าน ครัวเย็น</button><button class="chip" onclick="cntForm('front','hot')">หน้าบ้าน ครัวร้อน</button></div></div>`:''}
    <div class="card"><h2>ล่าสุด</h2><table>${done.map(r=>`<tr><td>#${r.id} ${DEPT[r.dept]}</td><td>${r.req_date}</td><td>${r.status==='issued'?'จ่ายแล้ว':'ยกเลิก'} <span class="mute">${esc(r.issued_by||'')}</span></td></tr>`).join('')}</table></div>`;
 }
 async function issue(id){const lines=[...document.querySelectorAll(`input[data-req="${id}"]`)].map(i=>({line_id:+i.dataset.line,qty:+i.value||0}));
@@ -193,15 +194,32 @@ function newReq(dept){NR={};const allow=S.me.is_admin?Object.keys(DEPT):S.me.req
 const qIn=b=>`<tr><td>${esc(b.name)}<div class="mute">${esc(b.unit)} · คงเหลือ ${b.open_date?f2(b.qty):'?'}</div></td><td class="n"><input class="qty" type="number" inputmode="decimal" step="any" min="0" value="${NR[b.code]||''}" oninput="NR['${b.code}']=+this.value;$('nrN').textContent=Object.values(NR).filter(v=>v>0).length+' รายการ'"></td></tr>`;
 function nrList(){const q=($('nrQ').value||'').toLowerCase();
   if(q){const rows=S.bal.filter(b=>b.location==='store'&&(b.name+b.code).toLowerCase().includes(q)).slice(0,40);$('nrL').innerHTML=`<table>${rows.map(qIn).join('')}</table>`;return}
-  $('nrL').innerHTML=`<table>${grouped(deptList($('nrDept').value),qIn)}</table>`}
+  $('nrL').innerHTML=`<table>${formRows('req',$('nrDept').value).map(([c,a])=>`<tr><th colspan=2 style="position:static;background:#f3efe6">${esc(c)}</th></tr>`+a.map(b=>qIn(b).replace('<td>',`<td><span class="mute">${b.no}.</span> `)).join('')).join('')}</table>`}
 async function saveReq(){const lines=Object.entries(NR).filter(([c,q])=>q>0).map(([code,qty])=>({code,qty}));if(!lines.length)return toast('ยังไม่ได้ใส่จำนวน');
   try{await rpc('st_new_request',{p_date:$('nrDate').value,p_dept:$('nrDept').value,p_lines:lines});toast('ส่งใบเบิกแล้ว');closeM();rReq()}catch(e){toast(e.message)}}
 
 function beep(){try{const a=new (window.AudioContext||window.webkitAudioContext)();[0,0.25].forEach(t=>{const o=a.createOscillator(),g=a.createGain();o.frequency.value=880;o.connect(g);g.connect(a.destination);g.gain.value=.2;o.start(a.currentTime+t);o.stop(a.currentTime+t+0.18)})}catch(e){}}
 setInterval(()=>{if(S.page==='req'&&!$('modal').classList.contains('on'))rReq(true).catch(()=>{})},30000);
+
+// ---------- KEY-IN COUNT (paper → system)
+function cntForm(kind,st){const groups=kind==='front'?formRows('front',st):formRows('count',kind);const two=kind==='front';
+  const title=kind==='front'?`ใบนับหน้าบ้าน · ${DEPT[st]}`:`ใบนับ ${LOC[kind]}`;
+  openM(`<div class="row"><h2 style="flex:5">✍️ ${title}</h2><button class="btn sec" style="flex:0" onclick="closeM()">✕</button></div>
+  <div class="row"><input id="cnDate" type="date" value="${new Date(Date.now()+7*3600e3).toISOString().slice(0,10)}"><label style="flex:0;white-space:nowrap;font-size:13px"><input id="cnZero" type="checkbox" style="width:auto" ${two?'checked':''}> ช่องว่าง = 0</label></div>
+  <table>${groups.map(([c,a])=>`<tr><th colspan=${two?4:3} style="position:static;background:#f3efe6">${esc(c)}</th></tr>`+a.map(b=>`<tr><td style="width:28px" class="mute">${b.no}</td><td>${esc(b.name)}<div class="mute">${esc(b.unit)}${kind!=='front'?` · ระบบ ${b.open_date?f2(b.qty):'?'}`:''}</div></td><td class="n"><input class="qty cnQ" data-code="${b.code}" type="number" inputmode="decimal" step="any" min="0"></td>${two?`<td class="n"><input class="qty cnP" data-code="${b.code}" data-u="${esc((b.unit||'').toLowerCase())}" type="number" inputmode="decimal" step="any" min="0" placeholder="เศษ g"></td>`:''}</tr>`).join('')).join('')}</table>
+  <div style="position:sticky;bottom:-16px;background:#fff;padding:10px 0;border-top:1px solid var(--line)"><button class="btn" onclick="cntSave('${kind}','${st||''}')">บันทึกใบนับ</button></div>`);
+  document.querySelectorAll('#modal .cnQ,#modal .cnP').forEach((el,i,all)=>el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();all[i+1]?.focus()}}))}
+async function cntSave(kind,st){const zero=$('cnZero').checked;const rows=[];
+  document.querySelectorAll('#modal .cnQ').forEach(el=>{const p=document.querySelector(`#modal .cnP[data-code="${el.dataset.code}"]`);let part=p&&p.value!==''?+p.value:0;if(part&&p.dataset.u!=='kg')part=0;else if(part)part=part/1000;
+    if(el.value==='' && !part){if(zero)rows.push({code:el.dataset.code,qty:0});return}rows.push({code:el.dataset.code,qty:+el.value||0,partial:part})});
+  if(!rows.length)return toast('ยังไม่ได้กรอก');if(!confirm(`บันทึก ${rows.length} รายการ วันที่ ${$('cnDate').value} ?`))return;
+  try{const r=await rpc('st_save_count',{p_kind:kind,p_date:$('cnDate').value,p_rows:rows,p_station:st||null});closeM();await load();
+    const d=r.diffs||[];openM(`<div class="row"><h2 style="flex:5">✅ บันทึกแล้ว ${r.saved} รายการ</h2><button class="btn sec" style="flex:0" onclick="closeM()">✕</button></div>${kind==='front'?(d.length?`<h3>⚠️ น่าสงสัย (ยอดเพิ่มทั้งที่ไม่มีของเข้า)</h3><table>${d.map(x=>`<tr><td>${esc(x.name)}</td><td class="n">+${f2(-x.used)} ${esc(x.unit)}</td></tr>`).join('')}</table>`:'<p>ไม่พบจุดผิดปกติ</p>'):(d.length?`<h3>ปรับยอดตามที่นับ ${d.length} รายการ</h3><table><tr><th>รายการ</th><th class="n">ระบบ</th><th class="n">นับได้</th></tr>${d.map(x=>`<tr><td>${esc(x.name)}</td><td class="n">${f2(x.sys)}</td><td class="n">${f2(x.cnt)} ${esc(x.unit)}</td></tr>`).join('')}</table>`:'<p>ยอดตรงกับระบบทั้งหมด</p>')}`)}catch(e){toast(e.message)}}
 // ---------- PRINT FORMS
+function formRows(type,key){const rows=type==='front'?FI.filter(x=>x.station===key).map(x=>{const b=S.bal.find(y=>y.code===x.item_code);return b&&{...b,unit:x.count_unit||b.unit,stock_unit:b.unit}}).filter(Boolean):type==='req'?deptList(key):S.bal.filter(b=>b.location===key&&(+b.qty!==0||b.last_gr)).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||a.code.localeCompare(b.code));
+  const g={};rows.forEach(b=>(g[b.category||'อื่นๆ']=g[b.category||'อื่นๆ']||[]).push(b));let n=0;return Object.entries(g).map(([c,a])=>[c,a.map(b=>({...b,no:++n}))])}
 function printForm(type,key){
-  const rows=type==='front'?FI.filter(x=>x.station===key).map(x=>{const b=S.bal.find(y=>y.code===x.item_code);return b&&{...b,unit:x.count_unit||b.unit}}).filter(Boolean):type==='req'?deptList(key):S.bal.filter(b=>b.location===key&&(+b.qty!==0||b.last_gr)).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||a.code.localeCompare(b.code));
+  const rows=formRows(type,key).flatMap(([c,a])=>a);
   const title=type==='front'?`ใบนับหน้าบ้าน · ${DEPT[key]} (นับทุกคืน)`:type==='req'?`ใบเบิก สโตร์หลังบ้าน · ฝ่าย${DEPT[key]}`:`ใบนับ ${LOC[key]}`;
   const fid=(type==='req'?'REQ-':type==='front'?'FRT-':'CNT-')+key.toUpperCase();const two=type==='front';
   let n=0;const g={};rows.forEach(b=>(g[b.category||'อื่นๆ']=g[b.category||'อื่นๆ']||[]).push(b));
