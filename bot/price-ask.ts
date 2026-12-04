@@ -102,17 +102,28 @@ async function par(sendTo?: string, dowOverride?: number) {
     if (sc.mode === "daily" || (sc.mode === "days" && sc.dows.includes(dow)) || (sc.mode === "when_low" && r.red)) (today[r.vendor] ??= []).push(r);
     else if (sc.mode === "days" && urg) (urgent[r.vendor] ??= []).push(r);
   }
+  // "when_low" suppliers (e.g. โครงการหลวง): once any item is below Min, order the whole set together → add their other par items up to Max
+  for (const v of Object.keys(today).filter((v) => schedOf(v).mode === "when_low")) {
+    const all: any[] = await sb(`st_balance?select=code,name,unit,location,qty,par_min,par_max&last_vendor=eq.${encodeURIComponent(v)}&par_min=gt.0&location=in.(store,bar)`);
+    for (const b of all) {
+      if (today[v].some((r) => r.code === b.code)) continue;
+      const q = Number(b.qty ?? 0), mx = Number(b.par_max ?? b.par_min);
+      if (q >= mx) continue;
+      today[v].push({ code: b.code, name: b.name, unit: b.unit, location: b.location, vendor: v, qty: q, min: Number(b.par_min), max: mx, order: Math.round((mx - q) * 10) / 10, red: false, extra: true });
+    }
+  }
   const nToday = Object.values(today).flat().length, nUrg = Object.values(urgent).flat().length;
   if (!nToday && !nUrg) return { note: "วันนี้ไม่มีของต้องสั่ง", sent_to: 0 };
   const loc = (l: string) => (l === "bar" ? " [บาร์]" : "");
   const qty = (r: any) => f(/^(kg|g|l|ml|กก|กรัม|ลิตร)/i.test(r.unit ?? "") ? r.order : Math.ceil(r.order));
-  const line = (r: any) => `${r.red ? "🔴" : "🟡"} ${(r.name ?? "").replace(/^\[\d+\]\s*/, "")}${loc(r.location)}\n   เหลือ ${f(r.qty)} ${r.unit} / Min ${f(r.min)} → สั่ง ${qty(r)} ${r.unit}`;
+  const line = (r: any) => `${r.red ? "🔴" : r.extra ? "⚪" : "🟡"} ${(r.name ?? "").replace(/^\[\d+\]\s*/, "")}${loc(r.location)}\n   เหลือ ${f(r.qty)} ${r.unit} / Min ${f(r.min)} → สั่ง ${qty(r)} ${r.unit}`;
   const blocksOf = (by: Record<string, any[]>, collapse: boolean) => Object.keys(by)
     .sort((a, b) => by[b].filter((r) => r.red).length - by[a].filter((r) => r.red).length || by[b].length - by[a].length)
     .map((v) => {
       const red = by[v].filter((r) => r.red), yel = by[v].filter((r) => !r.red);
-      const ls = [...red.map(line), ...(!collapse || yel.length <= 5 ? yel.map(line) : [`🟡 อีก ${yel.length} รายการใกล้ถึง — ดูในเว็บ`])];
-      return `【${vshort(v)}】 ${by[v].length} รายการ\n${ls.join("\n")}`;
+      const together = schedOf(v).mode === "when_low";
+      const ls = [...red.map(line), ...(together || !collapse || yel.length <= 5 ? yel.map(line) : [`🟡 อีก ${yel.length} รายการใกล้ถึง — ดูในเว็บ`])];
+      return `【${vshort(v)}】 ${by[v].length} รายการ${together ? " (สั่งพร้อมกันทั้งชุด)" : ""}\n${ls.join("\n")}`;
     });
   const parts: string[] = [`🛒 อย่าลืมสั่งของ (${DOW[dow]} ${d.getUTCDate()}/${d.getUTCMonth() + 1})\n📅 ถึงวันสั่ง ${Object.keys(today).length} ซัพ · ${nToday} รายการ${nUrg ? `\n⚠️ ด่วน (ยังไม่ถึงวันสั่ง) ${nUrg} รายการ` : ""}`];
   parts.push(...blocksOf(today, true));
