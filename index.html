@@ -57,7 +57,7 @@ tr.click{cursor:pointer}tr.click:hover{background:#faf8f3}
 <script>
 const SB='https://ewfjxxhpgquyfssillru.supabase.co', KEY='sb_publishable_NqeiBwgml9GaZSnJn8Iykw_dBWH8oTo';
 const H={apikey:KEY,'Content-Type':'application/json'};
-const LOC={store:'สโตร์หลังบ้าน',bar:'สโตร์บาร์',front:'หน้าบ้าน'};
+const LOC={store:'สโตร์หลังบ้าน',bar:'สโตร์บาร์',front:'หน้าบ้าน'};const ST={cold:'ครัวเย็น',hot:'ครัวร้อน',bar:'บาร์',service:'บริการ'};let FS=[];
 const DEPT={service:'บริการ',hot:'ครัวร้อน',cold:'ครัวเย็น',bar:'บาร์'};
 let DI=[],FI=[];let S={pin:localStorage.getItem('st_tok')||'',role:null,me:null,bal:[],gr:[],page:'home',loc:'store',q:'',low:false,cat:''};
 const $=id=>document.getElementById(id);
@@ -84,7 +84,7 @@ async function doLogin(){$('lgBtn').disabled=true;try{const r=await fetch(SB+'/f
 async function logout(){try{await rpc('st_logout',{})}catch(e){}S.pin='';setMe(null);localStorage.removeItem('st_tok');localStorage.removeItem('st_pin');showWho();closeM();await load();render()}
 
 async function load(){if(!S.me){S.bal=[];S.gr=[];DI=[];FI=[];return}
-  [S.bal,S.gr,DI,FI]=await Promise.all(['balance','gr','dept_items','front_items'].map(w=>rpc('st_data',{p_what:w})));
+  [S.bal,S.gr,DI,FI,FS]=await Promise.all(['balance','gr','dept_items','front_items','front_stock'].map(w=>rpc('st_data',{p_what:w})));
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{S.page=b.dataset.p;document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));render()});
 const PAGES={home:()=>canDash(),stock:()=>canStock(),req:()=>canReq()||canIssue(),import:()=>canRecv()};
@@ -127,13 +127,17 @@ function rStock(){
   if(S.low)rows=rows.filter(b=>b.par_min!=null&&+b.qty<=+b.par_min);
   const tot=rows.reduce((a,b)=>a+(b.open_date?+b.value||0:0),0);
   $('p-stock').innerHTML=`<div class="card noprint">
-   <div class="chips">${Object.entries(LOC).map(([k,v])=>`<button class="chip ${S.loc===k?'on':''}" onclick="S.loc='${k}';S.cat='';rStock()">${v} (${S.bal.filter(b=>b.location===k).length})</button>`).join('')}</div>
+   <div class="chips">${Object.entries(LOC).map(([k,v])=>`<button class="chip ${S.loc===k?'on':''}" onclick="S.loc='${k}';S.cat='';rStock()">${v} (${k==='front'?FS.length:S.bal.filter(b=>b.location===k).length})</button>`).join('')}</div>
+   ${S.loc==='front'?`<div class="chips">${['cold','hot','bar'].map(k=>`<button class="chip ${(S.st||'cold')===k?'on':''}" onclick="S.st='${k}';rStock()">${ST[k]} (${FS.filter(x=>x.station===k).length})</button>`).join('')}</div>`:''}
    <div class="row"><input id="q" placeholder="ค้นหาชื่อ/รหัส" value="${esc(S.q)}" oninput="S.q=this.value;rStockT()"><select onchange="S.cat=this.value;rStock()"><option value="">ทุกหมวด</option>${cats.map(c=>`<option ${c===S.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
-   <div class="row" style="margin-top:8px"><label style="flex:0;white-space:nowrap"><input type="checkbox" style="width:auto" ${S.low?'checked':''} onchange="S.low=this.checked;rStock()"> เฉพาะต่ำกว่า Par</label><span class="mute" style="text-align:right">${S.loc==='front'?'ของหน้าบ้าน: รับแล้วจ่ายทันที (ยอดจริงดูจากใบนับครัว)':''}</span></div>
+   <div class="row" style="margin-top:8px"><label style="flex:0;white-space:nowrap"><input type="checkbox" style="width:auto" ${S.low?'checked':''} onchange="S.low=this.checked;rStock()"> เฉพาะต่ำกว่า Par</label><span class="mute" style="text-align:right">${S.loc==='front'?'หน้าบ้าน = ยอดนับคืนล่าสุด + ที่เบิก/โอนเข้ามาหลังจากนั้น':''}</span></div>
   </div><div class="card" id="stockT"></div>`;
   rStockT();
 }
 function rStockT(){
+  if(S.loc==='front'){const st=S.st||'cold';let fr=FS.filter(x=>x.station===st);if(S.q){const q=S.q.toLowerCase();fr=fr.filter(x=>(x.name+x.item_code).toLowerCase().includes(q))}
+    $('stockT').innerHTML=`<div class="row"><b>${ST[st]} · ${fr.length} รายการ</b></div><table><tr><th>สินค้า</th><th class="n">นับล่าสุด</th><th class="n">เบิกเข้ามา</th><th class="n">ควรมี</th></tr>
+    ${fr.map(x=>`<tr class="click" onclick="item('${x.item_code}')"><td>${esc(x.name)}<div class="mute">${x.item_code}</div></td><td class="n">${x.count_date?`${f2(x.count_qty)} <span class="mute">${esc(x.count_unit||x.unit)}<br>${x.count_date.slice(5)}</span>`:'<span class="mute">ยังไม่นับ</span>'}</td><td class="n">${+x.inflow?f2(x.inflow):'—'} <span class="mute">${esc(x.unit)}</span></td><td class="n"><b>${x.est_qty!=null?f2(x.est_qty):'—'}</b> <span class="mute">${esc(x.unit)}</span></td></tr>`).join('')}</table>`;return}
   let rows=S.bal.filter(b=>b.location===S.loc&&(!S.cat||b.category===S.cat));
   if(S.q){const q=S.q.toLowerCase();rows=rows.filter(b=>(b.name+b.code).toLowerCase().includes(q))}
   if(S.low)rows=rows.filter(b=>b.par_min!=null&&+b.qty<=+b.par_min);
@@ -151,18 +155,22 @@ async function item(code){
   const gr=mv.filter(x=>x.kind==='gr');
   const K={gr:'รับเข้า',issue:'จ่ายออก',open:'ยอดตั้งต้น',adjust:'ปรับยอด',transfer:'โอน'};
   $('sheet').innerHTML=`<div class="row"><h2 style="flex:5">${esc(b.name)}</h2><button class="btn sec" style="flex:0" onclick="closeM()">✕</button></div>
-  <p class="mute">${b.code} · ${esc(b.category||'')} · หน่วย ${esc(b.unit)} · <span class="tag t-${b.location}">${LOC[b.location]}</span></p>
-  <div class="grid"><div class="kpi"><div class="l">คงเหลือ</div><div class="v">${b.location==='front'?'—':b.open_date?f2(b.qty):'รอ'}</div></div><div class="kpi"><div class="l">ต้นทุนเฉลี่ย</div><div class="v">${f2(b.avg_cost)}</div></div><div class="kpi"><div class="l">ราคาล่าสุด</div><div class="v">${f2(b.last_price)}</div><div class="s">${esc(b.last_gr||'')}</div></div></div>
+  <p class="mute">${b.code} · ${esc(b.category||'')} · หน่วย ${esc(b.unit)} · <span class="tag t-${b.location}">${LOC[b.location]}</span>${b.auto_to?` · <span class="tag t-front">รับแล้วเบิกเลย → ${ST[b.auto_to]}</span>`:''}</p>
+  <div class="grid"><div class="kpi"><div class="l">คงเหลือ</div><div class="v">${b.open_date?f2(b.qty):'รอ'}</div><div class="s">${LOC[b.location]}</div></div><div class="kpi"><div class="l">ต้นทุนเฉลี่ย</div><div class="v">${f2(b.avg_cost)}</div></div><div class="kpi"><div class="l">ราคาล่าสุด</div><div class="v">${f2(b.last_price)}</div><div class="s">${esc(b.last_gr||'')}</div></div></div>
+  ${FS.some(x=>x.item_code===code)?`<h3>หน้าบ้าน</h3><table>${FS.filter(x=>x.item_code===code).map(x=>`<tr><td>${ST[x.station]}</td><td class="n mute">${x.count_date?'นับ '+x.count_date.slice(5)+': '+f2(x.count_qty)+' '+esc(x.count_unit||x.unit):'ยังไม่นับ'}</td><td class="n mute">เข้ามา ${f2(x.inflow)}</td><td class="n"><b>${x.est_qty!=null?f2(x.est_qty):'—'}</b> ${esc(x.unit)}</td></tr>`).join('')}</table>`:''}
+  ${canIssue()?`<div class="row" style="margin-top:8px"><input id="xQ" type="number" inputmode="decimal" step="any" placeholder="จำนวน (${esc(b.unit)})"><select id="xTo">${Object.entries(ST).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="btn sec" style="flex:0;white-space:nowrap" onclick="xfer('${code}')">โอนไปหน้าบ้าน</button></div>`:''}
   ${S.role==='admin'?`<h3>ตั้งค่า (ผู้ดูแล)</h3>
-   <div class="row"><select id="eLoc">${Object.entries({...LOC,none:'ไม่อยู่สโตร์'}).map(([k,v])=>`<option value="${k}" ${k===b.location?'selected':''}>${v}</option>`).join('')}</select>
+   <div class="row"><select id="eLoc">${Object.entries({store:LOC.store,bar:LOC.bar,none:'ไม่อยู่สโตร์'}).map(([k,v])=>`<option value="${k}" ${k===b.location?'selected':''}>${v}</option>`).join('')}</select>
    <input id="eMin" type="number" step="any" placeholder="Par ต่ำสุด" value="${b.par_min??''}"><input id="eMax" type="number" step="any" placeholder="Par สูงสุด" value="${b.par_max??''}"></div>
-   ${b.location==='store'?`<div class="chips" style="margin-top:8px">อยู่ในใบเบิก: ${Object.entries(DEPT).map(([k,v])=>`<label class="chip"><input type="checkbox" style="width:auto" class="eDept" value="${k}" ${DI.some(x=>x.dept===k&&x.item_code===code)?'checked':''}> ${v}</label>`).join('')}</div>`:''}
-   <div style="margin-top:8px">นับหน้าบ้าน: ${['cold','hot'].map(st=>{const x=FI.find(y=>y.station===st&&y.item_code===code);return `<div class="row" style="margin-top:4px"><label style="flex:0;white-space:nowrap"><input type="checkbox" style="width:auto" class="eFr" data-st="${st}" ${x?'checked':''}> ${DEPT[st]}</label><input class="eFrU" data-st="${st}" placeholder="หน่วยนับ (เช่น ที่) ว่าง=${esc(b.unit)}" value="${esc(x?.count_unit||'')}"><input class="eFrF" data-st="${st}" type="number" step="any" placeholder="1 หน่วย = ? ${esc(b.unit)}" value="${x?.unit_factor??''}"></div>`}).join('')}</div>
+   <div class="row" style="margin-top:8px"><span style="flex:0;white-space:nowrap">รับแล้วเบิกเลย →</span><select id="eAuto"><option value="">ไม่ (เข้าสต๊อกก่อน)</option>${Object.entries(ST).map(([k,v])=>`<option value="${k}" ${b.auto_to===k?'selected':''}>${v}</option>`).join('')}</select></div>
+   ${b.location!=='none'?`<div class="chips" style="margin-top:8px">อยู่ในใบเบิก: ${Object.entries(DEPT).map(([k,v])=>`<label class="chip"><input type="checkbox" style="width:auto" class="eDept" value="${k}" ${DI.some(x=>x.dept===k&&x.item_code===code)?'checked':''}> ${v}</label>`).join('')}</div>`:''}
+   <div style="margin-top:8px">นับหน้าบ้านทุกคืน: ${['cold','hot','bar'].map(st=>{const x=FI.find(y=>y.station===st&&y.item_code===code);return `<div class="row" style="margin-top:4px"><label style="flex:0;white-space:nowrap"><input type="checkbox" style="width:auto" class="eFr" data-st="${st}" ${x?'checked':''}> ${ST[st]}</label><input class="eFrU" data-st="${st}" placeholder="หน่วยนับ (เช่น ที่) ว่าง=${esc(b.unit)}" value="${esc(x?.count_unit||'')}"><input class="eFrF" data-st="${st}" type="number" step="any" placeholder="1 หน่วย = ? ${esc(b.unit)}" value="${x?.unit_factor??''}"></div>`}).join('')}</div>
    <div class="row" style="margin-top:8px"><input id="eNote" placeholder="หมายเหตุ" value="${esc(b.note||'')}"><button class="btn" style="flex:0" onclick="saveItem('${code}')">บันทึก</button></div>`:''}
   <h3>ความเคลื่อนไหวล่าสุด</h3><table><tr><th>วันที่</th><th>รายการ</th><th class="n">จำนวน</th><th class="n">ราคา/หน่วย</th></tr>
   ${mv.map(x=>`<tr><td>${x.doc_date.slice(5)}</td><td>${K[x.kind]} <span class="mute">${esc(x.ref||'')} ${esc(x.vendor?x.vendor.replace(/บริษัท|จำกัด|\(มหาชน\)/g,'').trim():DEPT[x.dept]||'')}</span>${x.flag?`<div class="warn" style="font-size:12px">⚠ ${esc(x.flag)}</div>`:''}</td><td class="n">${f2(x.qty)} <span class="mute">${esc(x.unit||'')}</span></td><td class="n">${f2(x.unit_price)}</td></tr>`).join('')||'<tr><td colspan=4 class="mute">ยังไม่มี</td></tr>'}</table>`;
 }
-async function saveItem(code){try{for(const cb of document.querySelectorAll('.eFr')){const st=cb.dataset.st,had=FI.some(y=>y.station===st&&y.item_code===code),u=document.querySelector(`.eFrU[data-st=${st}]`).value,fv=document.querySelector(`.eFrF[data-st=${st}]`).value;if(cb.checked||had)await rpc('st_set_front_item',{p_station:st,p_code:code,p_on:cb.checked,p_unit:u,p_factor:fv===''?null:+fv})}for(const cb of document.querySelectorAll('.eDept')){const has=DI.some(x=>x.dept===cb.value&&x.item_code===code);if(cb.checked!==has){let codes=DI.filter(x=>x.dept===cb.value).map(x=>x.item_code);codes=cb.checked?[...codes,code]:codes.filter(c=>c!==code);await rpc('st_set_dept_items',{p_dept:cb.value,p_codes:codes})}}await rpc('st_set_item',{p_code:code,p_location:$('eLoc').value,p_par_min:$('eMin').value===''?null:+$('eMin').value,p_par_max:$('eMax').value===''?null:+$('eMax').value,p_active:null,p_note:$('eNote').value||null});toast('บันทึกแล้ว');closeM();await load();render()}catch(e){toast(e.message)}}
+async function xfer(code){const q=+$('xQ').value;if(!q)return toast('ใส่จำนวน');const to=$('xTo').value;if(!confirm(`โอน ${q} ไป${ST[to]} ?`))return;try{await rpc('st_transfer',{p_code:code,p_qty:q,p_to:to});toast('โอนแล้ว');closeM();await load();render()}catch(e){toast(e.message)}}
+async function saveItem(code){try{for(const cb of document.querySelectorAll('.eFr')){const st=cb.dataset.st,had=FI.some(y=>y.station===st&&y.item_code===code),u=document.querySelector(`.eFrU[data-st=${st}]`).value,fv=document.querySelector(`.eFrF[data-st=${st}]`).value;if(cb.checked||had)await rpc('st_set_front_item',{p_station:st,p_code:code,p_on:cb.checked,p_unit:u,p_factor:fv===''?null:+fv})}for(const cb of document.querySelectorAll('.eDept')){const has=DI.some(x=>x.dept===cb.value&&x.item_code===code);if(cb.checked!==has){let codes=DI.filter(x=>x.dept===cb.value).map(x=>x.item_code);codes=cb.checked?[...codes,code]:codes.filter(c=>c!==code);await rpc('st_set_dept_items',{p_dept:cb.value,p_codes:codes})}}await rpc('st_set_item',{p_code:code,p_location:$('eLoc').value,p_par_min:$('eMin').value===''?null:+$('eMin').value,p_par_max:$('eMax').value===''?null:+$('eMax').value,p_active:null,p_note:$('eNote').value||null,p_auto:$('eAuto').value});toast('บันทึกแล้ว');closeM();await load();render()}catch(e){toast(e.message)}}
 
 // ---------- REQUISITION
 async function rReq(quiet){
@@ -289,7 +297,7 @@ function readGR(file){sheetRows(file,rows=>{
   const gs=new Set(GRROWS.map(r=>r.gr));
   $('grOut').innerHTML=`<p>${GRROWS.length} บรรทัด · ${gs.size} ใบรับ · ${GRROWS[0]?.date||''} ถึง ${GRROWS.at(-1)?.date||''}</p><button class="btn" onclick="doGR()">นำเข้า</button>`})}
 async function doGR(){try{const r=await rpc('st_import_gr',{p_rows:GRROWS});
-  $('grOut').innerHTML=`<p>✅ ใหม่ ${r.new} · ซ้ำข้าม ${r.dup} · หน้าบ้าน(จ่ายทันที) ${r.front}</p>${r.unknown.length?`<p class="warn">ไม่รู้จักรหัส ${r.unknown.length} บรรทัด (เช่นรหัส 04/03): ${[...new Set(r.unknown.map(u=>u.code))].join(', ')}</p>`:''}${r.unit_mismatch.length?`<p class="warn">หน่วยไม่ตรง ${r.unit_mismatch.length} บรรทัด</p>`:''}`;await load()}catch(e){toast(e.message)}}
+  $('grOut').innerHTML=`<p>✅ ใหม่ ${r.new} · ซ้ำข้าม ${r.dup} · รับแล้วเบิกเลย ${r.front}</p>${r.unknown.length?`<p class="warn">ไม่รู้จักรหัส ${r.unknown.length} บรรทัด (เช่นรหัส 04/03): ${[...new Set(r.unknown.map(u=>u.code))].join(', ')}</p>`:''}${r.unit_mismatch.length?`<p class="warn">หน่วยไม่ตรง ${r.unit_mismatch.length} บรรทัด</p>`:''}`;await load()}catch(e){toast(e.message)}}
 function readOpen(file){sheetRows(file,rows=>{$('opTxt').value=rows.filter(r=>r[0]&&/^\d{10}$/.test(String(r[0]).trim())&&r[1]!=null).map(r=>String(r[0]).trim()+'\t'+r[1]).join('\n')})}
 async function saveOpen(){const rows=$('opTxt').value.split('\n').map(l=>l.trim().split(/[\t,; ]+/)).filter(p=>/^\d{10}$/.test(p[0])&&p[1]!==undefined&&!isNaN(+p[1])).map(p=>({code:p[0],qty:+p[1]}));
   if(!rows.length)return toast('ไม่พบข้อมูล');if(!confirm(`ตั้งยอด ${rows.length} รายการ ที่ ${LOC[$('opLoc').value]} วันที่ ${$('opDate').value}?`))return;
