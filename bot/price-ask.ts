@@ -17,8 +17,9 @@ const short = (s: string) => (s ?? "").replace(/^\[\d+\]\s*/, "").replace(/\s*\(
 const vshort = (s: string) => (s ?? "-").replace(/บริษัท|จำกัด|\(มหาชน\)|ห้างหุ้นส่วน/g, "").trim();
 let S: Record<string, string> = {};
 
-async function push(to: string, text: string) {
-  const r = await fetch("https://api.line.me/v2/bot/message/push", { method: "POST", headers: { Authorization: `Bearer ${S.LINE_CHANNEL_ACCESS_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ to, messages: [{ type: "text", text: text.slice(0, 4900) }] }) });
+async function push(to: string, text: string | string[]) {
+  const msgs = (Array.isArray(text) ? text : [text]).slice(0, 5).map((t) => ({ type: "text", text: t.slice(0, 4900) }));
+  const r = await fetch("https://api.line.me/v2/bot/message/push", { method: "POST", headers: { Authorization: `Bearer ${S.LINE_CHANNEL_ACCESS_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ to, messages: msgs }) });
   if (!r.ok) throw new Error("LINE push " + r.status + " " + (await r.text()));
 }
 
@@ -84,6 +85,31 @@ async function summary(sendTo?: string) {
   return { sent_to: targets.length, suppliers: asks.length, pending: pending.length };
 }
 
+// Daily par alert: items below Min (🔴) or within Min+20% (🟡), grouped by last GR supplier
+async function par(sendTo?: string) {
+  const rows: any[] = await rpc("st_par_alerts", {});
+  const targets: string[] = sendTo === "none" ? [] : sendTo ? [sendTo] : (await sb(`st_groups?select=group_id&par_alert=eq.true&role=in.(internal,summary)&left_at=is.null`)).map((g: any) => g.group_id);
+  if (!rows.length) return { note: "ไม่มีของต่ำกว่า Par", sent_to: 0 };
+  const by: Record<string, any[]> = {}; for (const r of rows) (by[r.vendor] ??= []).push(r);
+  const vend = Object.keys(by).sort((a, b) => by[b].filter((r) => r.red).length - by[a].filter((r) => r.red).length || by[b].length - by[a].length);
+  const loc = (l: string) => (l === "bar" ? " [บาร์]" : "");
+  const line = (r: any) => `${r.red ? "🔴" : "🟡"} ${(r.name ?? "").replace(/^\[\d+\]\s*/, "")}${loc(r.location)}\n   เหลือ ${f(r.qty)} ${r.unit} / Min ${f(r.min)} → สั่ง ${f(/^(kg|g|l|ml|กก|กรัม|ลิตร)/i.test(r.unit ?? "") ? r.order : Math.ceil(r.order))} ${r.unit}`;
+  const blocks = vend.map((v) => {
+    const red = by[v].filter((r) => r.red), yel = by[v].filter((r) => !r.red);
+    const ls = [...red.map(line), ...(yel.length <= 5 ? yel.map(line) : [`🟡 อีก ${yel.length} รายการใกล้ถึง — ดูในเว็บ`])];
+    return `【${vshort(v)}】 ${by[v].length} รายการ\n${ls.join("\n")}`;
+  });
+  const d = new Date(Date.now() + 7 * 3600e3);
+  const nRed = rows.filter((r) => r.red).length;
+  const head = `🛒 อย่าลืมสั่งของ (${["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."][d.getUTCDay()]} ${d.getUTCDate()}/${d.getUTCMonth() + 1})\n🔴 ต่ำกว่าที่ตั้งไว้ ${nRed} · 🟡 ใกล้ถึง ${rows.length - nRed} รายการ`;
+  const msgs: string[] = []; let cur = head;
+  for (const b of blocks) { if ((cur + "\n\n" + b).length > 4500) { msgs.push(cur); cur = b; } else cur += "\n\n" + b; }
+  cur += `\n\n🔗 ${APP}`; msgs.push(cur);
+  if (msgs.length > 5) { msgs.length = 4; msgs.push(`…ยังมีอีก ดูทั้งหมดในเว็บ\n🔗 ${APP}`); }
+  for (const t of targets) await push(t, msgs);
+  return { sent_to: targets.length, items: rows.length, red: nRed, suppliers: vend.length, messages: msgs.length, preview: sendTo === "none" ? msgs : undefined };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   try {
@@ -94,6 +120,7 @@ Deno.serve(async (req) => {
     if (!ok) return json({ error: "unauthorized" }, 401);
     if (body.mode === "ask") return json({ ok: true, result: await ask(body.group_id) });
     if (body.mode === "summary") return json({ ok: true, result: await summary(body.send_to) });
+    if (body.mode === "par") return json({ ok: true, result: await par(body.send_to) });
     return json({ error: "mode" }, 400);
   } catch (e) { return json({ error: String(e) }, 500); }
 });
