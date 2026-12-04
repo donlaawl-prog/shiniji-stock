@@ -48,8 +48,12 @@ Return JSON {"all_same":boolean,"answered":boolean,"quotes":[{"no":int|null,"cod
 
 async function gemini(prompt: string, images: { b64: string; mime: string }[] = []) {
   const parts: any[] = [{ text: prompt }, ...images.map((i) => ({ inline_data: { mime_type: i.mime, data: i.b64 } }))];
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${S.GEMINI_API_KEY}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: 0 } }) });
-  const j = await r.json(); const t = j?.candidates?.[0]?.content?.parts?.[0]?.text; if (!t) throw new Error("Gemini " + JSON.stringify(j).slice(0, 200)); return JSON.parse(t);
+  let r: Response | null = null;
+  for (const m of [...new Set([S.GEMINI_MODEL || "gemini-3.5-flash", "gemini-3.5-flash", "gemini-flash-latest", "gemini-3.5-flash-lite"])]) {
+    r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${S.GEMINI_API_KEY}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: 0 } }) });
+    if (![404, 429, 500, 503].includes(r.status)) break;
+  }
+  const j = await r!.json(); const t = j?.candidates?.[0]?.content?.parts?.[0]?.text; if (!t) throw new Error("Gemini " + JSON.stringify(j).slice(0, 200)); return JSON.parse(t);
 }
 async function lineImage(id: string) {
   const r = await fetch(`https://api-data.line.me/v2/bot/message/${id}/content`, { headers: { Authorization: `Bearer ${S.LINE_CHANNEL_ACCESS_TOKEN}` } });

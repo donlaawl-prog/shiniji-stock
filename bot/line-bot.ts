@@ -1,7 +1,7 @@
 // Shiniji Store LINE bot — group roles, internal commands, form reading (Gemini), silent capture in supplier groups
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
-let LINE_TOKEN = "", LINE_SECRET = "", GEMINI = "";
+let LINE_TOKEN = "", LINE_SECRET = "", GEMINI = "", MODEL = "gemini-3.5-flash";
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const SB_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const APP = "https://donlaawl-prog.github.io/shiniji-stock/";
@@ -38,6 +38,16 @@ async function lineImage(id: string): Promise<{ b64: string; mime: string }> {
   return { b64: btoa(s), mime: r.headers.get("content-type") ?? "image/jpeg" };
 }
 
+// Gemini with model fallback (models get retired / overloaded)
+async function gfetch(init: RequestInit) {
+  let r: Response | null = null;
+  for (const m of [...new Set([MODEL, "gemini-3.5-flash", "gemini-flash-latest", "gemini-3.5-flash-lite"])]) {
+    r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${GEMINI}`, init);
+    if (![404, 429, 500, 503].includes(r.status)) return r;
+  }
+  return r!;
+}
+
 // ---------- groups
 async function groupInfo(gid: string): Promise<{ role: string; name?: string }> {
   const g: any[] = await sb(`st_groups?select=role,name&group_id=eq.${encodeURIComponent(gid)}`);
@@ -58,7 +68,7 @@ Also read the handwritten date (convert to YYYY-MM-DD; Thai Buddhist years: 69 o
 Return JSON: {"form_id":string|null,"date":string|null,"by":string|null,"rows":[{"no":int,"code":string|null,"name":string,"qty":number,"partial":number|null,"partial_is_grams":boolean}]}`;
 
 async function readForm(img: { b64: string; mime: string }) {
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI}`, {
+  const r = await gfetch({
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ contents: [{ parts: [{ text: PROMPT }, { inline_data: { mime_type: img.mime, data: img.b64 } }] }], generationConfig: { responseMimeType: "application/json", temperature: 0 } }),
   });
@@ -80,7 +90,7 @@ If the PDF contains several POs, return them all.
 Return JSON {"is_po":boolean,"pos":[{"po_no":string,"supplier":string,"po_date":string|null,"total":number|null,"lines":[{"code":string|null,"name":string,"qty":number,"unit":string|null,"price":number|null,"amount":number|null}]}]}`;
 async function handlePO(ev: any, gid: string) {
   const file = await lineImage(ev.message.id);
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI}`, {
+  const r = await gfetch({
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ contents: [{ parts: [{ text: PO_PROMPT }, { inline_data: { mime_type: "application/pdf", data: file.b64 } }] }], generationConfig: { responseMimeType: "application/json", temperature: 0 } }),
   });
@@ -216,7 +226,7 @@ async function handleText(t: string): Promise<string | null> {
 async function loadSecrets() {
   const rows: { name: string; value: string }[] = await sb("st_secrets?select=name,value");
   const m = Object.fromEntries(rows.map((r) => [r.name, r.value]));
-  LINE_TOKEN = m.LINE_CHANNEL_ACCESS_TOKEN ?? ""; LINE_SECRET = m.LINE_CHANNEL_SECRET ?? ""; GEMINI = m.GEMINI_API_KEY ?? "";
+  LINE_TOKEN = m.LINE_CHANNEL_ACCESS_TOKEN ?? ""; LINE_SECRET = m.LINE_CHANNEL_SECRET ?? ""; GEMINI = m.GEMINI_API_KEY ?? ""; MODEL = m.GEMINI_MODEL || "gemini-3.5-flash";
 }
 
 Deno.serve(async (req) => {
