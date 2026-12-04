@@ -1,4 +1,4 @@
-// Shiniji Store LINE bot — reads system-printed requisition/count forms with Gemini
+// Shiniji Store LINE bot — group roles, internal commands, form reading (Gemini), silent capture in supplier groups
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 let LINE_TOKEN = "", LINE_SECRET = "", GEMINI = "";
@@ -6,7 +6,7 @@ const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const SB_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const APP = "https://donlaawl-prog.github.io/shiniji-stock/";
 const DEPT: Record<string, string> = { service: "บริการ", hot: "ครัวร้อน", cold: "ครัวเย็น", bar: "บาร์" };
-const LOC: Record<string, string> = { store: "สโตร์หลังบ้าน", bar: "สโตร์บาร์" };
+const LOC: Record<string, string> = { store: "สโตร์หลังบ้าน", bar: "สโตร์บาร์", front: "หน้าบ้าน" };
 
 const sbH = { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, "Content-Type": "application/json" };
 async function sb(path: string, init: RequestInit = {}) {
@@ -15,6 +15,7 @@ async function sb(path: string, init: RequestInit = {}) {
   if (!r.ok) throw new Error(`${r.status} ${t}`);
   return t ? JSON.parse(t) : null;
 }
+const rpc = (fn: string, body: unknown) => sb(`rpc/${fn}`, { method: "POST", body: JSON.stringify(body) });
 const log = (o: Record<string, unknown>) => sb("st_bot_log", { method: "POST", body: JSON.stringify(o), headers: { Prefer: "return=minimal" } }).catch(() => {});
 
 async function verify(body: string, sig: string | null) {
@@ -37,22 +38,29 @@ async function lineImage(id: string): Promise<{ b64: string; mime: string }> {
   return { b64: btoa(s), mime: r.headers.get("content-type") ?? "image/jpeg" };
 }
 
+// ---------- groups
+async function groupInfo(gid: string): Promise<{ role: string; name?: string }> {
+  const g: any[] = await sb(`st_groups?select=role,name&group_id=eq.${encodeURIComponent(gid)}`);
+  if (g.length) return g[0];
+  let name = "";
+  try { const r = await fetch(`https://api.line.me/v2/bot/group/${gid}/summary`, { headers: { Authorization: `Bearer ${LINE_TOKEN}` } }); name = (await r.json()).groupName ?? ""; } catch { /* ignore */ }
+  await sb("st_groups", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify({ group_id: gid, name, role: "unset" }) });
+  return { role: "unset", name };
+}
+
+// ---------- form reading
 const PROMPT = `This is a photo of a printed stock form from a Japanese restaurant (Thai language).
 Top-right corner has a form ID box: one of REQ-SERVICE, REQ-HOT, REQ-COLD, REQ-BAR, CNT-STORE, CNT-BAR, FRT-COLD, FRT-HOT. If none is visible, form_id = null.
 Each table row has: row number (#), a 10-digit item code column (bold), item name, unit, and handwritten number box(es) on the right. FRT forms have two boxes: whole units, and leftover grams/partial (put leftover in "partial", as a number in the SAME unit if it is a fraction like 0.5, otherwise grams).
 Read ONLY rows whose number box has a handwritten number. Ignore empty boxes, crossed-out values use the corrected value.
 For handwritten extra rows without a printed code, set code=null and copy the handwritten item name.
-Also read the handwritten date (convert to YYYY-MM-DD, Thai Buddhist years minus 543) and the person's name if written.
+Also read the handwritten date (convert to YYYY-MM-DD; Thai Buddhist years: 69 or 2569 means 2026) and the person's name if written.
 Return JSON: {"form_id":string|null,"date":string|null,"by":string|null,"rows":[{"no":int,"code":string|null,"name":string,"qty":number,"partial":number|null,"partial_is_grams":boolean}]}`;
 
 async function readForm(img: { b64: string; mime: string }) {
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: PROMPT }, { inline_data: { mime_type: img.mime, data: img.b64 } }] }],
-      generationConfig: { responseMimeType: "application/json", temperature: 0 },
-    }),
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ contents: [{ parts: [{ text: PROMPT }, { inline_data: { mime_type: img.mime, data: img.b64 } }] }], generationConfig: { responseMimeType: "application/json", temperature: 0 } }),
   });
   const j = await r.json();
   const t = j?.candidates?.[0]?.content?.parts?.[0]?.text;
@@ -62,12 +70,14 @@ async function readForm(img: { b64: string; mime: string }) {
 
 const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 const f = (n: number) => Number(n).toLocaleString("th-TH", { maximumFractionDigits: 2 });
+const short = (s: string) => (s ?? "").replace(/^\[\d+\]\s*/, "").replace(/\s*\(.*$/, "");
+const vshort = (s: string) => (s ?? "-").replace(/บริษัท|จำกัด|\(มหาชน\)|ห้างหุ้นส่วน/g, "").trim();
 
 async function handleImage(ev: any) {
   const img = await lineImage(ev.message.id);
   const form = await readForm(img);
   await log({ group_id: ev.source.groupId ?? null, user_id: ev.source.userId ?? null, msg_type: "image", result: form });
-  if (!form.form_id) return null; // not our form — stay silent
+  if (!form.form_id) return null;
   const [kind, key] = form.form_id.toUpperCase().split("-");
   const date = form.date && /^\d{4}-\d{2}-\d{2}$/.test(form.date) ? form.date : today();
   const codes = [...new Set(form.rows.map((r) => r.code).filter(Boolean))] as string[];
@@ -79,35 +89,21 @@ async function handleImage(ev: any) {
   if (kind === "REQ") {
     const dept = key.toLowerCase();
     if (!DEPT[dept]) return null;
-    const [rq] = await sb("st_requests?select=id", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ req_date: date, dept, source: "bot", note: form.by ?? null }) });
+    const [rq] = await sb("st_requests?select=id", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ req_date: date, dept, source: "bot", note: form.by ?? null, requested_by: form.by ?? null }) });
     if (ok.length) await sb("st_request_lines", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(ok.map((r) => ({ request_id: rq.id, item_code: r.code, qty_req: r.qty }))) });
-    const lines = ok.map((r) => { const i = byCode.get(r.code!); return `• ${i.name.replace(/\s*\(.*$/, "")} ${f(r.qty)} ${i.unit}${i.open_date && +i.qty < r.qty ? " ⚠️เหลือ " + f(i.qty) : ""}`; });
+    const lines = ok.map((r) => { const i = byCode.get(r.code!); return `• ${short(i.name)} ${f(r.qty)} ${i.unit}${i.open_date && +i.qty < r.qty ? " ⚠️เหลือ " + f(i.qty) : ""}`; });
     return `📝 ใบเบิก #${rq.id} · ${DEPT[dept]} · ${date}${form.by ? " · " + form.by : ""}\n${lines.join("\n")}` +
       (unknown.length ? `\n\n❓ นอกรายการ/อ่านไม่ได้:\n${unknown.map((u) => `• ${u.name} ${f(u.qty)}`).join("\n")}` : "") +
       `\n\nสโตร์จัดของแล้วกดยืนยันจ่าย 👉 ${APP}`;
   }
   if (kind === "CNT") {
     const loc = key.toLowerCase();
-    if (!LOC[loc]) return null;
-    if (ok.length || form.rows.some((r) => r.qty === 0)) {
-      const rows = form.rows.filter((r) => r.code && byCode.has(r.code)).map((r) => ({ count_date: date, location: loc, item_code: r.code, qty: r.qty, source: "bot", by_who: form.by ?? null }));
-      await sb("st_counts", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(rows) });
-    }
+    if (!["store", "bar"].includes(loc)) return null;
+    const rows = form.rows.filter((r) => r.code && byCode.has(r.code)).map((r) => ({ count_date: date, location: loc, item_code: r.code, qty: r.qty, source: "bot", by_who: form.by ?? null }));
+    if (rows.length) await sb("st_counts", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(rows) });
     const diffs = ok.map((r) => ({ r, i: byCode.get(r.code!) })).filter(({ r, i }) => i.open_date && Math.abs(+i.qty - r.qty) > 0.001);
-    if (loc === "bar") {
-      const prev: any[] = await sb(`st_counts?select=item_code,qty,count_date&location=eq.bar&count_date=lt.${date}&order=count_date.desc&limit=2000`);
-      const pm = new Map<string, any>(); for (const p of prev) if (!pm.has(p.item_code)) pm.set(p.item_code, p);
-      const up: string[] = [];
-      for (const r of form.rows.filter((r) => r.code && byCode.has(r.code))) {
-        const p = pm.get(r.code!); if (!p) continue;
-        const gr: any[] = await sb(`st_moves?select=qty&kind=eq.gr&location=eq.bar&item_code=eq.${r.code}&doc_date=gt.${p.count_date}&doc_date=lte.${date}`);
-        const inflow = gr.reduce((a, g) => a + +g.qty, 0);
-        if (r.qty > +p.qty + inflow + 0.001) up.push(`🔺 ${byCode.get(r.code!).name.replace(/\s*\(.*$/, "")}: ${f(p.qty)}→${f(r.qty)} ไม่มีของรับเข้า`);
-      }
-      if (up.length) return `📋 ใบนับสโตร์บาร์ · ${date} · ${ok.length} รายการ\n\n⚠️ น่าสงสัย:\n${up.slice(0, 20).join("\n")}`;
-    }
-    return `📋 ใบนับ ${LOC[loc]} · ${date} · อ่านได้ ${ok.length} รายการ` +
-      (diffs.length ? `\n\nไม่ตรงกับระบบ:\n${diffs.slice(0, 25).map(({ r, i }) => `• ${i.name.replace(/\s*\(.*$/, "")} นับ ${f(r.qty)} / ระบบ ${f(i.qty)} ${i.unit}`).join("\n")}` : "") +
+    return `📋 ใบนับ ${LOC[loc]} · ${date} · อ่านได้ ${rows.length} รายการ` +
+      (diffs.length ? `\n\nไม่ตรงกับระบบ:\n${diffs.slice(0, 25).map(({ r, i }) => `• ${short(i.name)} นับ ${f(r.qty)} / ระบบ ${f(i.qty)} ${i.unit}`).join("\n")}` : "") +
       (unknown.length ? `\n\n❓ อ่านไม่ได้/นอกรายการ ${unknown.length} บรรทัด` : "");
   }
   if (kind === "FRT") {
@@ -122,28 +118,70 @@ async function handleImage(ev: any) {
     });
     await sb(`st_counts?location=eq.front&station=eq.${st}&count_date=eq.${date}`, { method: "DELETE" });
     if (rows.length) await sb("st_counts", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(rows) });
-    const us: any[] = await sb(`st_front_usage?select=name,item_code,qty,prev_qty,prev_date,count_unit,stock_unit,inflow_stock_units,used_stock_units,factor&station=eq.${st}&count_date=eq.${date}`);
+    const us: any[] = await sb(`st_front_usage?select=name,qty,prev_qty,count_unit,stock_unit,inflow_stock_units,used_stock_units,factor&station=eq.${st}&count_date=eq.${date}`);
     const flags: string[] = [];
     for (const u of us) {
-      const nm = u.name.replace(/\s*\(.*$/, "");
       if (u.prev_qty == null) continue;
-      if (u.used_stock_units != null && u.used_stock_units < -0.001) flags.push(`🔺 ${nm}: เพิ่มขึ้น ${f(-u.used_stock_units)} ${u.stock_unit} ทั้งที่ไม่มีเบิก/รับเข้า`);
-      else if (u.factor == null && +u.qty > +u.prev_qty && +u.inflow_stock_units === 0) flags.push(`🔺 ${nm}: ${f(u.prev_qty)}→${f(u.qty)} ${u.count_unit} ไม่มีเบิกเข้า`);
+      if (u.used_stock_units != null && u.used_stock_units < -0.001) flags.push(`🔺 ${short(u.name)}: เพิ่มขึ้น ${f(-u.used_stock_units)} ${u.stock_unit} ทั้งที่ไม่มีเบิก/รับเข้า`);
+      else if (u.factor == null && +u.qty > +u.prev_qty && +u.inflow_stock_units === 0) flags.push(`🔺 ${short(u.name)}: ${f(u.prev_qty)}→${f(u.qty)} ${u.count_unit} ไม่มีเบิกเข้า`);
     }
-    const missing = fi.length - rows.length;
-    return `📋 นับหน้าบ้าน ${st === "cold" ? "ครัวเย็น" : "ครัวร้อน"} · ${date} · ${rows.length} รายการ` +
+    return `📋 นับหน้าบ้าน ${DEPT[st]} · ${date} · ${rows.length} รายการ` +
       (flags.length ? `\n\n⚠️ น่าสงสัย:\n${flags.slice(0, 20).join("\n")}` : us.some((u) => u.prev_qty != null) ? "\n\n✅ ไม่พบจุดผิดปกติ" : "\n\n(วันแรก ยังไม่มีเมื่อวานให้เทียบ)") +
       (unknown.length ? `\n\n❓ อ่านไม่ได้/นอกรายการ: ${unknown.map((u) => u.name).slice(0, 10).join(", ")}` : "");
   }
   return null;
 }
 
+// ---------- internal text commands
+const HELP = `🤖 คำสั่งบอท Shiniji Store
+• สต๊อก [ชื่อ] — ยอดคงเหลือ
+• ราคา [ชื่อ] — ราคาซื้อล่าสุด/เฉลี่ย 3 เดือน/ซัพ
+• ต้องสั่ง — ของที่ต่ำกว่า Min แยกตามซัพ
+• ยอดซื้อ หรือ ยอดซื้อ [ชื่อซัพ] — เดือนนี้เทียบเดือนก่อน
+• ส่งรูปใบเบิก/ใบนับที่พิมพ์จากระบบ — บอทอ่านให้
+🔗 ${APP}`;
+
+async function handleText(t: string): Promise<string | null> {
+  const m = t.trim().replace(/\s+/g, " ");
+  if (/^(เมนู|help|\/help|คำสั่ง|บอท)$/i.test(m)) return HELP;
+  let a: RegExpMatchArray | null;
+  if ((a = m.match(/^(สต๊อก|สต็อก|สต๊อค|stock) (.+)$/i))) {
+    const rows: any[] = await sb(`st_balance?select=name,unit,qty,location,open_date,par_min&name=ilike.*${encodeURIComponent(a[2])}*&limit=8`);
+    return rows.length ? `📦 ${a[2]}\n` + rows.map((r) => `• ${short(r.name)}\n  ${r.location === "front" ? "รับตรงหน้าบ้าน" : r.open_date ? f(r.qty) + " " + r.unit : "?"} (${LOC[r.location]})${r.par_min != null && +r.qty <= +r.par_min ? " ⚠️ต่ำกว่า Min " + f(r.par_min) : ""}`).join("\n") : "ไม่พบ " + a[2];
+  }
+  if ((a = m.match(/^(ราคา|price) (.+)$/i))) {
+    const rows: any[] = await rpc("st_bot_price", { q: a[2] });
+    if (!rows.length) return "ไม่พบราคา " + a[2];
+    return `💰 ราคา ${a[2]} (ไม่รวม VAT)\n` + rows.map((r) => {
+      const ch = r.avg90 ? ((r.last_price - r.avg90) / r.avg90) * 100 : 0;
+      return `• ${short(r.name)}\n  ล่าสุด ฿${f(r.last_price)}/${r.unit} (${(r.last_date ?? "").slice(5)} ${vshort(r.last_vendor)})` +
+        (r.avg90 ? `\n  เฉลี่ย 3 ด. ฿${f(r.avg90)} · ต่ำสุด ${f(r.min90)} · สูงสุด ${f(r.max90)}${Math.abs(ch) >= 3 ? ` · ${ch > 0 ? "🔺" : "🔻"}${Math.abs(ch).toFixed(0)}%` : ""}` : "") +
+        (r.vendors && r.vendors.length > 1 ? `\n  ซัพ: ${r.vendors.map(vshort).join(", ")}` : "");
+    }).join("\n");
+  }
+  if (/^(ต้องสั่ง|สั่งอะไร|ของใกล้หมด|ต่ำกว่า ?par|ต่ำกว่า ?min)/i.test(m)) {
+    const rows: any[] = await rpc("st_bot_order", {});
+    if (!rows.length) return "✅ ไม่มีของต่ำกว่า Min";
+    const g: Record<string, any[]> = {}; rows.forEach((r) => (g[r.vendor] ??= []).push(r));
+    let n = 0; const out: string[] = [];
+    for (const [v, a] of Object.entries(g)) { if (n >= 45) break; out.push(`\n【${vshort(v)}】`); for (const r of a) { if (n++ >= 45) break; out.push(`• ${short(r.name)} เหลือ ${f(r.qty)} → สั่ง ${f(Math.max(r.order, 0))} ${r.unit}`); } }
+    return `🛒 ต่ำกว่า Min ${rows.length} รายการ` + out.join("\n") + (rows.length > 45 ? `\n\n…ดูทั้งหมดในเว็บ (สต๊อก → เฉพาะต่ำกว่า Par)\n${APP}` : "");
+  }
+  if ((a = m.match(/^ยอดซื้อ ?(.*)$/))) {
+    const q = a[1]?.trim() || null;
+    const r: any = await rpc("st_bot_purchase", { q });
+    const ch = r.last_month ? ((r.this_month - r.last_month) / r.last_month) * 100 : 0;
+    return `🧾 ยอดซื้อ${q ? " " + q : ""} (ไม่รวม VAT)\n• เดือนนี้ ฿${f(Math.round(r.this_month))}\n• เดือนก่อน ฿${f(Math.round(r.last_month))}${r.last_month ? ` (${ch >= 0 ? "+" : ""}${ch.toFixed(0)}%)` : ""}\n(ใบรับล่าสุดในระบบ: ${r.last_gr ?? "-"})` +
+      (r.top?.length ? "\n\nรายซัพ 2 เดือนล่าสุด:\n" + r.top.map((t: any) => `• ${vshort(t.vendor)} ฿${f(t.amt)}`).join("\n") : "");
+  }
+  if (m === "/id") return null; // handled by caller
+  return null;
+}
+
 async function loadSecrets() {
   const rows: { name: string; value: string }[] = await sb("st_secrets?select=name,value");
   const m = Object.fromEntries(rows.map((r) => [r.name, r.value]));
-  LINE_TOKEN = m.LINE_CHANNEL_ACCESS_TOKEN ?? Deno.env.get("LINE_CHANNEL_ACCESS_TOKEN") ?? "";
-  LINE_SECRET = m.LINE_CHANNEL_SECRET ?? Deno.env.get("LINE_CHANNEL_SECRET") ?? "";
-  GEMINI = m.GEMINI_API_KEY ?? Deno.env.get("GEMINI_API_KEY") ?? "";
+  LINE_TOKEN = m.LINE_CHANNEL_ACCESS_TOKEN ?? ""; LINE_SECRET = m.LINE_CHANNEL_SECRET ?? ""; GEMINI = m.GEMINI_API_KEY ?? "";
 }
 
 Deno.serve(async (req) => {
@@ -155,19 +193,24 @@ Deno.serve(async (req) => {
   const work = (async () => {
     for (const ev of events) {
       try {
-        if (ev.type === "join") { await reply(ev.replyToken, "สวัสดีครับ บอท Shiniji Store 🤖\nส่งรูปใบเบิก/ใบนับที่พิมพ์จากระบบ แล้วผมจะอ่านให้"); continue; }
+        const gid: string | undefined = ev.source?.groupId ?? ev.source?.roomId;
+        if (ev.type === "join" && gid) { await groupInfo(gid); continue; } // stay silent; admin sets role on the web
+        if (ev.type === "leave" && gid) { await sb(`st_groups?group_id=eq.${encodeURIComponent(gid)}`, { method: "PATCH", body: JSON.stringify({ left_at: new Date().toISOString() }) }); continue; }
         if (ev.type !== "message") continue;
+        if (!gid) { if (ev.message.type === "text") await reply(ev.replyToken, "บอทนี้ใช้งานในกลุ่ม LINE ของร้านเท่านั้นครับ"); continue; }
+        const g = await groupInfo(gid);
+        if (ev.message.type === "text" && ev.message.text.trim() === "/id") { await reply(ev.replyToken, `group: ${gid}\nสถานะ: ${g.role}`); continue; }
+        if (g.role === "supplier") {
+          await sb("st_line_msgs", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ group_id: gid, user_id: ev.source.userId ?? null, msg_type: ev.message.type, text: ev.message.text ?? ev.message.fileName ?? null, message_id: ev.message.id }) });
+          continue; // silent capture
+        }
+        if (g.role !== "internal" && g.role !== "summary") continue; // unset/off: silent
         if (ev.message.type === "image") {
           const out = await handleImage(ev);
           if (out) await reply(ev.replyToken, out);
         } else if (ev.message.type === "text") {
-          const t = ev.message.text.trim();
-          if (t === "/id") await reply(ev.replyToken, `group: ${ev.source.groupId ?? "-"}\nuser: ${ev.source.userId ?? "-"}`);
-          else if (t.startsWith("สต๊อก ") || t.startsWith("สต็อก ")) {
-            const q = t.slice(6).trim();
-            const rows: any[] = await sb(`st_balance?select=name,unit,qty,location,open_date&name=ilike.*${encodeURIComponent(q)}*&limit=8`);
-            await reply(ev.replyToken, rows.length ? rows.map((r) => `• ${r.name}\n  ${r.open_date ? f(r.qty) : "?"} ${r.unit} (${LOC[r.location] ?? "หน้าบ้าน"})`).join("\n") : "ไม่พบ " + q);
-          }
+          const out = await handleText(ev.message.text);
+          if (out) await reply(ev.replyToken, out);
         }
       } catch (e) {
         await log({ msg_type: "error", payload: ev, result: { error: String(e) } });
