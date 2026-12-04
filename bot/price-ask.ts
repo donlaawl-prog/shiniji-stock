@@ -1,0 +1,99 @@
+// Weekly supplier price check: "ask" pushes item list + last prices to supplier groups; "summary" reads replies with Gemini and posts a comparison to summary groups
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+
+const SB_URL = Deno.env.get("SUPABASE_URL")!;
+const SB_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const APP = "https://donlaawl-prog.github.io/shiniji-stock/";
+const sbH = { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, "Content-Type": "application/json" };
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type, apikey, authorization, x-cron-key", "Access-Control-Allow-Methods": "POST, OPTIONS" };
+const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, "Content-Type": "application/json" } });
+async function sb(path: string, init: RequestInit = {}) {
+  const r = await fetch(`${SB_URL}/rest/v1/${path}`, { ...init, headers: { ...sbH, ...(init.headers ?? {}) } });
+  const t = await r.text(); if (!r.ok) throw new Error(`${r.status} ${t}`); return t ? JSON.parse(t) : null;
+}
+const rpc = (fn: string, body: unknown) => sb(`rpc/${fn}`, { method: "POST", body: JSON.stringify(body) });
+const f = (n: number) => Number(n).toLocaleString("th-TH", { maximumFractionDigits: 2 });
+const short = (s: string) => (s ?? "").replace(/^\[\d+\]\s*/, "").replace(/\s*\(.*$/, "");
+const vshort = (s: string) => (s ?? "-").replace(/บริษัท|จำกัด|\(มหาชน\)|ห้างหุ้นส่วน/g, "").trim();
+let S: Record<string, string> = {};
+
+async function push(to: string, text: string) {
+  const r = await fetch("https://api.line.me/v2/bot/message/push", { method: "POST", headers: { Authorization: `Bearer ${S.LINE_CHANNEL_ACCESS_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ to, messages: [{ type: "text", text: text.slice(0, 4900) }] }) });
+  if (!r.ok) throw new Error("LINE push " + r.status + " " + (await r.text()));
+}
+
+async function ask(groupId?: string) {
+  const gs: any[] = await sb(`st_groups?select=*&role=eq.supplier&left_at=is.null${groupId ? `&group_id=eq.${encodeURIComponent(groupId)}` : "&ask_prices=eq.true"}`);
+  const out: any[] = [];
+  for (const g of gs) {
+    if (!g.supplier) { out.push({ group: g.name, skipped: "ยังไม่ได้ใส่ชื่อซัพ" }); continue; }
+    const items: any[] = await rpc("st_supplier_items", { p_supplier: g.supplier });
+    if (!items.length) { out.push({ group: g.name, skipped: "ไม่มีใบรับใน 90 วัน" }); continue; }
+    const list = items.slice(0, 40).map((i, k) => `${k + 1}. ${short(i.name)} — ฿${f(i.price)}/${i.unit}`).join("\n");
+    const text = `สวัสดีครับ ร้านชินิจิขอเช็คราคาสัปดาห์นี้ครับ 🙏\nราคาล่าสุดที่เราสั่ง (ไม่รวม VAT):\n${list}${items.length > 40 ? `\n…และอีก ${items.length - 40} รายการ` : ""}\n\nถ้ามีตัวไหนราคาเปลี่ยน รบกวนแจ้ง "เลขข้อ + ราคาใหม่" ครับ\nถ้าเท่าเดิมทั้งหมด พิมพ์ "เท่าเดิม" ได้เลยครับ ขอบคุณครับ`;
+    await push(g.group_id, text);
+    await sb("st_price_asks", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ group_id: g.group_id, supplier: g.supplier, items: items.slice(0, 40) }) });
+    out.push({ group: g.name, asked: Math.min(items.length, 40) });
+  }
+  return out;
+}
+
+const QPROMPT = (items: any[], msgs: string) => `A restaurant sent its supplier this numbered price list (Thai, prices excl. VAT):
+${items.map((i, k) => `${k + 1}. [${i.code}] ${i.name} — ${i.price}/${i.unit}`).join("\n")}
+Supplier replies (chat messages, Thai):
+${msgs}
+Extract price updates. If the supplier says all prices are unchanged ("เท่าเดิม", "ราคาเดิม", "ไม่มีปรับ"), return all_same=true.
+Return JSON {"all_same":boolean,"answered":boolean,"quotes":[{"no":int|null,"code":string|null,"name":string,"new_price":number,"unit":string|null,"same":boolean}]}. Match each quote to the numbered list when possible (no/code). answered=false if the replies contain no price information at all.`;
+
+async function gemini(prompt: string, images: { b64: string; mime: string }[] = []) {
+  const parts: any[] = [{ text: prompt }, ...images.map((i) => ({ inline_data: { mime_type: i.mime, data: i.b64 } }))];
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${S.GEMINI_API_KEY}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: 0 } }) });
+  const j = await r.json(); const t = j?.candidates?.[0]?.content?.parts?.[0]?.text; if (!t) throw new Error("Gemini " + JSON.stringify(j).slice(0, 200)); return JSON.parse(t);
+}
+async function lineImage(id: string) {
+  const r = await fetch(`https://api-data.line.me/v2/bot/message/${id}/content`, { headers: { Authorization: `Bearer ${S.LINE_CHANNEL_ACCESS_TOKEN}` } });
+  if (!r.ok) return null;
+  const buf = new Uint8Array(await r.arrayBuffer()); let s = ""; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return { b64: btoa(s), mime: r.headers.get("content-type") ?? "image/jpeg" };
+}
+
+async function summary(sendTo?: string) {
+  const asks: any[] = await sb(`st_price_asks?select=*&summarized=eq.false&at=gt.${new Date(Date.now() - 6 * 864e5).toISOString()}&order=at`);
+  const blocks: string[] = []; const pending: string[] = [];
+  for (const a of asks) {
+    const msgs: any[] = await sb(`st_line_msgs?select=msg_type,text,message_id,at&group_id=eq.${encodeURIComponent(a.group_id)}&at=gt.${a.at}&order=at`);
+    if (!msgs.length) { pending.push(vshort(a.supplier)); continue; }
+    const imgs = []; for (const m of msgs.filter((m) => m.msg_type === "image").slice(0, 3)) { const i = await lineImage(m.message_id); if (i) imgs.push(i); }
+    const res = await gemini(QPROMPT(a.items, msgs.filter((m) => m.text).map((m) => m.text).join("\n") || "(ส่งเป็นรูป)"), imgs);
+    if (!res.answered && !res.all_same) { pending.push(vshort(a.supplier)); continue; }
+    const rows: any[] = [];
+    for (const q of res.quotes ?? []) {
+      const it = (q.no && a.items[q.no - 1]) || a.items.find((i: any) => i.code === q.code) || a.items.find((i: any) => short(i.name).includes(short(q.name)));
+      rows.push({ ask_id: a.id, group_id: a.group_id, supplier: a.supplier, item_code: it?.code ?? null, item_name: it?.name ?? q.name, old_price: it?.price ?? null, new_price: q.new_price, unit: q.unit ?? it?.unit ?? null, raw: JSON.stringify(q), same: !!q.same || (it && Math.abs(it.price - q.new_price) < 0.01) });
+    }
+    if (rows.length) await sb("st_price_quotes", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(rows) });
+    await sb(`st_price_asks?id=eq.${a.id}`, { method: "PATCH", body: JSON.stringify({ summarized: true, status: res.all_same ? "same" : "answered" }) });
+    const ch = rows.filter((r) => !r.same && r.old_price);
+    if (res.all_same || !ch.length) blocks.push(`【${vshort(a.supplier)}】 ราคาเท่าเดิม ✅`);
+    else blocks.push(`【${vshort(a.supplier)}】\n` + ch.map((r) => { const p = ((r.new_price - r.old_price) / r.old_price) * 100; return `• ${short(r.item_name)} ${f(r.old_price)} → ${f(r.new_price)} (${p > 0 ? "🔺+" : "🔻"}${p.toFixed(1)}%)`; }).join("\n"));
+  }
+  if (!asks.length) return { note: "ไม่มีรอบถามราคาที่รอสรุป" };
+  const text = `📊 สรุปราคาซัพสัปดาห์นี้\n\n${blocks.join("\n\n") || "-"}${pending.length ? `\n\n⏳ ยังไม่ตอบ: ${pending.join(", ")}` : ""}\n\n🔗 ${APP}`;
+  const targets: string[] = sendTo ? [sendTo] : (await sb(`st_groups?select=group_id&role=eq.summary&left_at=is.null`)).map((g: any) => g.group_id);
+  for (const t of targets) await push(t, text);
+  return { sent_to: targets.length, suppliers: asks.length, pending: pending.length };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: cors });
+  try {
+    S = Object.fromEntries(((await sb("st_secrets?select=name,value")) as any[]).map((r) => [r.name, r.value]));
+    const body = await req.json().catch(() => ({}));
+    let ok = !!S.CRON_KEY && req.headers.get("x-cron-key") === S.CRON_KEY;
+    if (!ok && body.token) { const u = await rpc("st_login", { p_pin: body.token }); ok = !!u?.is_admin; }
+    if (!ok) return json({ error: "unauthorized" }, 401);
+    if (body.mode === "ask") return json({ ok: true, result: await ask(body.group_id) });
+    if (body.mode === "summary") return json({ ok: true, result: await summary(body.send_to) });
+    return json({ error: "mode" }, 400);
+  } catch (e) { return json({ error: String(e) }, 500); }
+});
