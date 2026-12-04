@@ -1,7 +1,7 @@
 // Shiniji Store LINE bot — group roles, internal commands, form reading (Gemini), silent capture in supplier groups
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
-let LINE_TOKEN = "", LINE_SECRET = "", GEMINI = "", MODEL = "gemini-3.5-flash";
+let LINE_TOKEN = "", LINE_SECRET = "", GEMINI = "", MODEL = "gemini-3.5-flash", FORM_MODE = "manual";
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const SB_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const APP = "https://donlaawl-prog.github.io/shiniji-stock/";
@@ -123,6 +123,10 @@ async function handleImage(ev: any) {
   await log({ group_id: ev.source.groupId ?? null, user_id: ev.source.userId ?? null, msg_type: "image", result: form });
   if (!form.form_id) return null;
   const [kind, key] = form.form_id.toUpperCase().split("-");
+  if (FORM_MODE !== "bot") { // forms are keyed in on the web; the bot only points there
+    const what = kind === "REQ" ? `ใบเบิก ${DEPT[key.toLowerCase()] ?? ""}` : kind === "FRT" ? `ใบนับหน้าบ้าน ${DEPT[key.toLowerCase()] ?? ""}` : "ใบนับ";
+    return `📎 เห็น${what}แล้ว กรอกลงระบบที่ 👉 ${APP}`;
+  }
   const date = form.date && /^\d{4}-\d{2}-\d{2}$/.test(form.date) ? form.date : today();
   const codes = [...new Set(form.rows.map((r) => r.code).filter(Boolean))] as string[];
   const items: any[] = codes.length ? await sb(`st_balance?select=code,name,unit,qty,open_date&code=in.(${codes.join(",")})`) : [];
@@ -182,7 +186,6 @@ const HELP = `🤖 คำสั่งบอท Shiniji Store
 • ราคา [ชื่อ] — ราคาซื้อล่าสุด/เฉลี่ย 3 เดือน/ซัพ
 • ต้องสั่ง — ของที่ต่ำกว่า Min แยกตามซัพ
 • ยอดซื้อ หรือ ยอดซื้อ [ชื่อซัพ] — เดือนนี้เทียบเดือนก่อน
-• ส่งรูปใบเบิก/ใบนับที่พิมพ์จากระบบ — บอทอ่านให้
 • ส่งไฟล์ PO (PDF) — บอทเก็บไว้เทียบกับใบรับ
 🔗 ${APP}`;
 
@@ -226,7 +229,7 @@ async function handleText(t: string): Promise<string | null> {
 async function loadSecrets() {
   const rows: { name: string; value: string }[] = await sb("st_secrets?select=name,value");
   const m = Object.fromEntries(rows.map((r) => [r.name, r.value]));
-  LINE_TOKEN = m.LINE_CHANNEL_ACCESS_TOKEN ?? ""; LINE_SECRET = m.LINE_CHANNEL_SECRET ?? ""; GEMINI = m.GEMINI_API_KEY ?? ""; MODEL = m.GEMINI_MODEL || "gemini-3.5-flash";
+  LINE_TOKEN = m.LINE_CHANNEL_ACCESS_TOKEN ?? ""; LINE_SECRET = m.LINE_CHANNEL_SECRET ?? ""; GEMINI = m.GEMINI_API_KEY ?? ""; MODEL = m.GEMINI_MODEL || "gemini-3.5-flash"; FORM_MODE = m.FORM_MODE || "manual";
 }
 
 Deno.serve(async (req) => {
@@ -263,7 +266,6 @@ Deno.serve(async (req) => {
         }
       } catch (e) {
         await log({ msg_type: "error", payload: ev, result: { error: String(e) } });
-        if (ev.replyToken && ev.message?.type === "image") await reply(ev.replyToken, "⚠️ อ่านรูปไม่สำเร็จ ลองถ่ายใหม่ให้เห็นทั้งใบและชัดขึ้นครับ");
       }
     }
   })();
