@@ -117,7 +117,8 @@ async function par(sendTo?: string, dowOverride?: number) {
     }
   }
   const nToday = Object.values(today).flat().length, nUrg = Object.values(urgent).flat().length;
-  if (!nToday && !nUrg) return { note: "วันนี้ไม่มีของต้องสั่ง", sent_to: 0 };
+  const bo: any[] = await rpc("st_backorders", {}).catch(() => []);
+  if (!nToday && !nUrg && !bo.length) return { note: "วันนี้ไม่มีของต้องสั่ง", sent_to: 0 };
   const loc = (l: string) => (l === "bar" ? " [บาร์]" : "");
   const qty = (r: any) => f(/^(kg|g|l|ml|กก|กรัม|ลิตร)/i.test(r.unit ?? "") ? r.order : Math.ceil(r.order));
   const line = (r: any) => `${r.red ? "🔴" : r.extra ? "⚪" : "🟡"} ${(r.name ?? "").replace(/^\[\d+\]\s*/, "")}${loc(r.location)}\n   เหลือ ${f(r.qty)} ${r.unit} / Min ${f(r.min)} → สั่ง ${qty(r)} ${r.unit}`;
@@ -132,6 +133,7 @@ async function par(sendTo?: string, dowOverride?: number) {
   const parts: string[] = [`🛒 อย่าลืมสั่งของ (${DOW[dow]} ${d.getUTCDate()}/${d.getUTCMonth() + 1})\n📅 ถึงวันสั่ง ${Object.keys(today).length} ซัพ · ${nToday} รายการ${nUrg ? `\n⚠️ ด่วน (ยังไม่ถึงวันสั่ง) ${nUrg} รายการ` : ""}`];
   parts.push(...blocksOf(today, true));
   if (nUrg) { parts.push("━━━━━━━━━━\n⚠️ ด่วน — ยังไม่ถึงวันสั่งปกติ แต่เหลือน้อยมาก/หมด"); parts.push(...blocksOf(urgent, true)); }
+  if (bo.length) { const D: Record<string, string> = { service: "บริการ", hot: "ครัวร้อน", cold: "ครัวเย็น", bar: "บาร์" }; parts.push(`━━━━━━━━━━\n⏳ ค้างจ่ายให้แผนก ${bo.length} รายการ\n` + bo.slice(0, 30).map((x) => `• ${D[x.dept] ?? x.dept}: ${short(x.name)} ${f(x.qty)} ${x.unit} (ตั้งแต่ ${String(x.since).slice(5)})`).join("\n")); }
   const msgs: string[] = []; let cur = "";
   for (const b of parts) { if (cur && (cur + "\n\n" + b).length > 4500) { msgs.push(cur); cur = b; } else cur = cur ? cur + "\n\n" + b : b; }
   cur += `\n\n🔗 ${APP}`; msgs.push(cur);
