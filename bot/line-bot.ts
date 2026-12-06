@@ -60,7 +60,7 @@ async function groupInfo(gid: string): Promise<{ role: string; name?: string }> 
 
 // ---------- form reading
 const PROMPT = `This is a photo of a printed stock form from a Japanese restaurant (Thai language).
-Top-right corner has a form ID box: one of REQ-SERVICE, REQ-HOT, REQ-COLD, REQ-BAR, CNT-STORE, CNT-BAR, FRT-COLD, FRT-HOT. If none is visible, form_id = null.
+Top-right corner has a form ID box: one of REQ-SERVICE, REQ-HOT, REQ-COLD, REQ-BAR, CNT-STORE, CNT-BAR, FRT-COLD, FRT-HOT, PRP-COLD, PRP-HOT. If none is visible, form_id = null.
 Each table row has: row number (#), a 10-digit item code column (bold), item name, unit, and handwritten number box(es) on the right. FRT forms have two boxes: whole units, and leftover grams/partial (put leftover in "partial", as a number in the SAME unit if it is a fraction like 0.5, otherwise grams).
 Read ONLY rows whose number box has a handwritten number. Ignore empty boxes, crossed-out values use the corrected value.
 For handwritten extra rows without a printed code, set code=null and copy the handwritten item name.
@@ -75,7 +75,8 @@ async function readForm(img: { b64: string; mime: string }) {
   const j = await r.json();
   const t = j?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!t) throw new Error("Gemini: " + JSON.stringify(j).slice(0, 300));
-  return JSON.parse(t) as { form_id: string | null; date: string | null; by: string | null; rows: { no: number; code: string | null; name: string; qty: number; partial?: number | null; partial_is_grams?: boolean }[] };
+  let fx = JSON.parse(t); if (Array.isArray(fx)) fx = fx[0] ?? {};
+  return fx as { form_id: string | null; date: string | null; by: string | null; rows: { no: number; code: string | null; name: string; qty: number; partial?: number | null; partial_is_grams?: boolean }[] };
 }
 
 const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
@@ -117,12 +118,69 @@ async function handlePO(ev: any, gid: string) {
 }
 const isPdf = (m: any) => m.type === "file" && /\.pdf$/i.test(m.fileName ?? "");
 
+// ---------- PREP (butchering) sheet PRP-COLD / PRP-HOT → draft logs, confirmed with "ok"
+const PREP_PROMPT = `This is a photo of a printed butchering/portioning log from a Japanese restaurant (Thai). Top-right box: PRP-COLD or PRP-HOT.
+Table columns: #, 10-digit item code (printed), item name, then handwritten numbers: "ก่อนแล่ (kg)" = weight_in, "จำนวนตัว/ชิ้น" = pieces, "ได้เนื้อ/พอร์ชัน (kg)" = main, "หัว (kg)" = head, "เศษใช้ได้ (kg)" = trim, "ทิ้ง (kg)" = waste, "คนแล่" = by (a name).
+Read ONLY rows where weight_in is written. Empty cell = null. Use corrected values if crossed out. Decimals matter (5.5 not 55). Rows without a printed code: copy the handwritten item name and set code=null.
+Also read the date (YYYY-MM-DD; Thai year 69/2569 = 2026).
+Return JSON {"form_id":string,"date":string|null,"rows":[{"code":string|null,"name":string,"weight_in":number,"pieces":number|null,"main":number|null,"head":number|null,"trim":number|null,"waste":number|null,"by":string|null}]}`;
+const pct = (a: number, b: number) => (b ? ((a / b) * 100).toFixed(1) : "-");
+function prepLine(l: any, name: string) {
+  const out = [l.out_main, l.out_head, l.out_trim, l.out_waste].reduce((a: number, x: any) => a + (+x || 0), 0);
+  const miss = +l.qty_in - out;
+  return `• ${short(name)} ${f(l.qty_in)} kg → เนื้อ ${l.out_main != null ? f(l.out_main) : "-"} (${l.out_main != null ? pct(+l.out_main, +l.qty_in) : "-"}%)` +
+    `${l.out_head != null ? " · หัว " + f(l.out_head) : ""}${l.out_trim != null ? " · เศษ " + f(l.out_trim) : ""}${l.out_waste != null ? " · ทิ้ง " + f(l.out_waste) : ""}` +
+    `${Math.abs(miss) > 0.05 ? `\n   ${miss > 0 ? "⚠️ หายไป" : "⚠️ เกินมา"} ${f(Math.abs(miss))} kg` : ""}${l.by_who ? " · " + l.by_who : ""}`;
+}
+async function handlePrep(ev: any, img: { b64: string; mime: string }, station: string) {
+  const r = await gfetch({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: PREP_PROMPT }, { inline_data: { mime_type: img.mime, data: img.b64 } }] }], generationConfig: { responseMimeType: "application/json", temperature: 0 } }) });
+  const j = await r.json(); const t = j?.candidates?.[0]?.content?.parts?.[0]?.text; if (!t) throw new Error("Gemini prep: " + JSON.stringify(j).slice(0, 200));
+  let res = JSON.parse(t); if (Array.isArray(res)) res = res[0];
+  const gid = ev.source.groupId ?? ev.source.roomId;
+  await log({ group_id: gid, msg_type: "prep", result: res });
+  const date = res.date && /^\d{4}-\d{2}-\d{2}$/.test(res.date) ? res.date : today();
+  await sb(`st_prep_log?group_id=eq.${encodeURIComponent(gid)}&status=eq.draft`, { method: "PATCH", body: JSON.stringify({ status: "cancelled" }) });
+  const lines: string[] = []; const bad: string[] = [];
+  for (const x of res.rows ?? []) {
+    if (!x.weight_in) continue;
+    const code = (x.code && /^\d{10}$/.test(x.code) ? x.code : null) ?? (await rpc("st_match_item", { p_code: x.code ?? "", p_name: x.name ?? "" }).catch(() => null));
+    if (!code) { bad.push(x.name); continue; }
+    const row = { prep_date: date, station, item_code: code, qty_in: x.weight_in, pieces: x.pieces, out_main: x.main, out_head: x.head, out_trim: x.trim, out_waste: x.waste, by_who: x.by, status: "draft", source: "bot", group_id: gid, message_id: ev.message.id };
+    const [ins] = await sb("st_prep_log?select=*", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(row) });
+    lines.push(prepLine(ins, x.name));
+  }
+  if (!lines.length) return `🔪 อ่านใบแปรรูปไม่ได้ ลองถ่ายใหม่ให้เห็นทั้งแผ่นและตัวเลขชัด ๆ`;
+  return `🔪 ใบแปรรูป ${DEPT[station]} · ${date}\n${lines.join("\n")}` + (bad.length ? `\n❓ ไม่รู้จัก: ${bad.join(", ")}` : "") +
+    `\n\nถูกต้องพิมพ์ ok · ผิดพิมพ์ เช่น "แก้ แซลมอน เนื้อ 3.7" · ทิ้งพิมพ์ "ยกเลิก"`;
+}
+const SLOT: Record<string, string> = { "ก่อน": "qty_in", "ก่อนแล่": "qty_in", "เนื้อ": "out_main", "พอร์ชัน": "out_main", "หัว": "out_head", "เศษ": "out_trim", "ทิ้ง": "out_waste", "ตัว": "pieces" };
+async function handlePrepText(gid: string, m: string): Promise<string | null> {
+  const drafts: any[] = await sb(`st_prep_log?select=*&group_id=eq.${encodeURIComponent(gid)}&status=eq.draft&created_at=gt.${new Date(Date.now() - 12 * 3600e3).toISOString()}&order=id`);
+  if (!drafts.length) return null;
+  if (/^(ok|โอเค|โอเคร|ถูก|ถูกต้อง|ยืนยัน|ตกลง)$/i.test(m)) {
+    const n = await rpc("st_prep_confirm", { p_ids: drafts.map((d) => d.id), p_by: null });
+    return `✅ บันทึกแปรรูปแล้ว ${n} รายการ · สต๊อกหน้าบ้านปรับให้แล้ว`;
+  }
+  if (/^ยกเลิก$/.test(m)) { await sb(`st_prep_log?group_id=eq.${encodeURIComponent(gid)}&status=eq.draft`, { method: "PATCH", body: JSON.stringify({ status: "cancelled" }) }); return "ยกเลิกใบแปรรูปที่รอยืนยันแล้ว"; }
+  const a = m.match(/^แก้\s+(.+?)\s+(ก่อนแล่|ก่อน|เนื้อ|พอร์ชัน|หัว|เศษ|ทิ้ง|ตัว)\s+([\d.]+)$/);
+  if (a) {
+    const names: any[] = await sb(`st_items?select=code,name&code=in.(${drafts.map((d) => d.item_code).join(",")})`);
+    const hit = names.find((n) => n.name.includes(a[1]));
+    const d = hit && drafts.find((x) => x.item_code === hit.code);
+    if (!d) return `ไม่เจอ "${a[1]}" ในใบที่รอยืนยัน`;
+    const [u] = await sb(`st_prep_log?id=eq.${d.id}&select=*`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ [SLOT[a[2]]]: +a[3] }) });
+    return `แก้แล้ว\n${prepLine(u, hit.name)}\n\nครบแล้วพิมพ์ ok`;
+  }
+  return null;
+}
+
 async function handleImage(ev: any) {
   const img = await lineImage(ev.message.id);
   const form = await readForm(img);
   await log({ group_id: ev.source.groupId ?? null, user_id: ev.source.userId ?? null, msg_type: "image", result: form });
   if (!form.form_id) return null;
   const [kind, key] = form.form_id.toUpperCase().split("-");
+  if (kind === "PRP" && ["COLD", "HOT"].includes(key)) return await handlePrep(ev, img, key.toLowerCase());
   if (FORM_MODE !== "bot") { // forms are keyed in on the web; the bot only points there
     const what = kind === "REQ" ? `ใบเบิก ${DEPT[key.toLowerCase()] ?? ""}` : kind === "FRT" ? `ใบนับหน้าบ้าน ${DEPT[key.toLowerCase()] ?? ""}` : "ใบนับ";
     return `📎 เห็น${what}แล้ว กรอกลงระบบที่ 👉 ${APP}`;
@@ -187,6 +245,7 @@ const HELP = `🤖 คำสั่งบอท Shiniji Store
 • ต้องสั่ง — ของที่ต่ำกว่า Min แยกตามซัพ
 • ยอดซื้อ หรือ ยอดซื้อ [ชื่อซัพ] — เดือนนี้เทียบเดือนก่อน
 • ส่งไฟล์ PO (PDF) — บอทเก็บไว้เทียบกับใบรับ
+• ส่งรูปใบแปรรูป (PRP) — บอทอ่าน yield แล้วพิมพ์ ok ยืนยัน
 🔗 ${APP}`;
 
 async function handleText(t: string): Promise<string | null> {
@@ -261,7 +320,7 @@ Deno.serve(async (req) => {
           const out = await handleImage(ev);
           if (out) await reply(ev.replyToken, out);
         } else if (ev.message.type === "text") {
-          const out = await handleText(ev.message.text);
+          const out = (await handlePrepText(gid, ev.message.text.trim().replace(/\s+/g, " "))) ?? (await handleText(ev.message.text));
           if (out) await reply(ev.replyToken, out);
         }
       } catch (e) {
