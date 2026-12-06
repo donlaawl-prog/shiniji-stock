@@ -1,4 +1,4 @@
-// Shiniji Store LINE bot — group roles, internal commands, form reading (Gemini), silent capture in supplier groups
+// Shiniji Store LINE bot — group roles, internal commands, form reading (Gemini), silent capture in supplier groups, PO PDF capture, prep/yield sheets, waste
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 let LINE_TOKEN = "", LINE_SECRET = "", GEMINI = "", MODEL = "gemini-3.5-flash", FORM_MODE = "manual";
@@ -174,10 +174,59 @@ async function handlePrepText(gid: string, m: string): Promise<string | null> {
   return null;
 }
 
+// ---------- WASTE: "เสีย <ของ> <จำนวน> [หน่วย] [สาเหตุ]" (optional station word; number may come from a scale photo sent just before)
+const ST_WORD: Record<string, string> = { "เย็น": "cold", "ครัวเย็น": "cold", "ร้อน": "hot", "ครัวร้อน": "hot", "บาร์": "bar", "บริการ": "service", "สโตร์": "store", "หลังบ้าน": "store" };
+const ST_NAME: Record<string, string> = { cold: "ครัวเย็น", hot: "ครัวร้อน", bar: "บาร์", service: "บริการ", store: "สโตร์หลังบ้าน" };
+const SCALE_PROMPT = `Photo of food on a digital kitchen scale. Read the number on the scale display. Return JSON {"weight":number|null,"unit":"kg"|"g"|null}. If the display is not readable return nulls.`;
+async function scaleFromLastPhoto(gid: string, uid: string | null) {
+  const rows: any[] = await sb(`st_bot_log?select=payload,at&msg_type=eq.image&group_id=eq.${encodeURIComponent(gid)}${uid ? `&user_id=eq.${encodeURIComponent(uid)}` : ""}&at=gt.${new Date(Date.now() - 15 * 60e3).toISOString()}&order=at.desc&limit=1`);
+  const mid = rows[0]?.payload?.message_id; if (!mid) return null;
+  const img = await lineImage(mid);
+  const r = await gfetch({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: SCALE_PROMPT }, { inline_data: { mime_type: img.mime, data: img.b64 } }] }], generationConfig: { responseMimeType: "application/json", temperature: 0 } }) });
+  const j = await r.json(); const t = j?.candidates?.[0]?.content?.parts?.[0]?.text; if (!t) return null;
+  let x = JSON.parse(t); if (Array.isArray(x)) x = x[0];
+  if (!x?.weight) return null;
+  return { qty: x.unit === "g" ? x.weight / 1000 : x.weight, unit: "kg", photo: mid };
+}
+async function handleWaste(ev: any, gid: string, m: string): Promise<string | null> {
+  if (/^ยกเลิกเสีย$/.test(m)) {
+    const last: any[] = await sb(`st_waste?select=id,item_code,qty&group_id=eq.${encodeURIComponent(gid)}&status=eq.saved&created_at=gt.${new Date(Date.now() - 12 * 3600e3).toISOString()}&order=id.desc&limit=1`);
+    if (!last.length) return "ไม่มีรายการของเสียให้ยกเลิก";
+    await rpc("st_waste_cancel_svc", { p_id: last[0].id });
+    return "↩️ ยกเลิกของเสียรายการล่าสุดแล้ว สต๊อกคืนให้แล้ว";
+  }
+  const a = m.match(/^(เสีย|ของเสีย|ทิ้ง)\s+(.+)$/); if (!a) return null;
+  let toks = a[2].split(" "); let station: string | null = null;
+  toks = toks.filter((t) => { if (!station && ST_WORD[t]) { station = ST_WORD[t]; return false; } return true; });
+  const ni = toks.findIndex((t) => /^\d+(\.\d+)?$/.test(t));
+  const nameQ = (ni >= 0 ? toks.slice(0, ni) : toks.slice(0, 1)).join(" ");
+  let qty: number | null = ni >= 0 ? +toks[ni] : null; let unitIn: string | null = null; let rest = ni >= 0 ? toks.slice(ni + 1) : toks.slice(1);
+  if (rest.length && /^(kg|กก|กิโล|โล|g|กรัม|ลูก|ชิ้น|แพ็ค|แพค|pack|ขวด|bt|ตัว|ที่|ถุง|กล่อง|แผ่น|ขา|หัว)$/i.test(rest[0])) { unitIn = rest[0]; rest = rest.slice(1); }
+  const reason = rest.join(" ");
+  if (!nameQ) return "พิมพ์แบบนี้: เสีย แซลมอน 0.8 ช้ำ";
+  const cands: any[] = await rpc("st_find_item", { p_q: nameQ, p_station: station });
+  if (!cands.length) return `ไม่เจอ "${nameQ}" ในระบบ ลองพิมพ์ชื่อให้ยาวขึ้น`;
+  const it = cands[0];
+  let photo: string | null = null;
+  if (qty == null) { const sc = await scaleFromLastPhoto(gid, ev.source.userId ?? null).catch(() => null); if (sc) { qty = sc.qty; unitIn = "kg"; photo = sc.photo; } }
+  if (qty == null || qty <= 0) return `ใส่จำนวนด้วยครับ เช่น "เสีย ${short(it.name)} 0.8 ช้ำ" หรือส่งรูปตาชั่งก่อนแล้วพิมพ์ "เสีย ${short(it.name)} ช้ำ"`;
+  if (!station) station = it.stations.length ? (["cold", "hot", "bar"].find((s) => it.stations.includes(s)) ?? it.stations[0]) : "store";
+  // convert input unit → stock unit
+  let factor = 1; const iu = (it.unit ?? "").toLowerCase(); const u = (unitIn ?? "").toLowerCase();
+  if (u && !["kg", "กก", "กิโล", "โล"].includes(u) || iu !== "kg") {
+    const cu = it.count_units?.[station!]; const ru = it.req_units?.[station!];
+    if (u && cu && cu.u === unitIn && cu.f) factor = +cu.f;
+    else if (u && ru && ru.u === unitIn) factor = +ru.f;
+    else if ((u === "g" || u === "กรัม") && iu === "kg") factor = 0.001;
+  }
+  const res: any = await rpc("st_waste_add", { p_date: today(), p_station: station, p_code: it.code, p_qty: +(qty * factor).toFixed(4), p_qty_input: qty, p_unit_input: unitIn, p_reason: reason, p_line_user: ev.source.userId ?? null, p_by: null, p_photo: photo, p_group: gid, p_source: "bot" });
+  return `🗑 บันทึกของเสีย ${ST_NAME[station!]}: ${short(it.name)} ${f(qty)} ${unitIn ?? it.unit}${factor !== 1 ? ` (= ${f(qty * factor)} ${it.unit})` : ""}${res.cost ? ` ≈ ฿${f(Math.round(res.cost))}` : ""}${reason ? `\nสาเหตุ: ${reason}` : ""}${photo ? "\n(อ่านน้ำหนักจากรูปตาชั่ง)" : ""}\nผิด พิมพ์ "ยกเลิกเสีย"`;
+}
+
 async function handleImage(ev: any) {
   const img = await lineImage(ev.message.id);
   const form = await readForm(img);
-  await log({ group_id: ev.source.groupId ?? null, user_id: ev.source.userId ?? null, msg_type: "image", result: form });
+  await log({ group_id: ev.source.groupId ?? null, user_id: ev.source.userId ?? null, msg_type: "image", result: form, payload: { message_id: ev.message.id } });
   if (!form.form_id) return null;
   const [kind, key] = form.form_id.toUpperCase().split("-");
   if (kind === "PRP" && ["COLD", "HOT"].includes(key)) return await handlePrep(ev, img, key.toLowerCase());
@@ -246,6 +295,7 @@ const HELP = `🤖 คำสั่งบอท Shiniji Store
 • ยอดซื้อ หรือ ยอดซื้อ [ชื่อซัพ] — เดือนนี้เทียบเดือนก่อน
 • ส่งไฟล์ PO (PDF) — บอทเก็บไว้เทียบกับใบรับ
 • ส่งรูปใบแปรรูป (PRP) — บอทอ่าน yield แล้วพิมพ์ ok ยืนยัน
+• เสีย [ของ] [จำนวน] [สาเหตุ] — บันทึกของเสีย เช่น เสีย แซลมอน 0.8 ช้ำ (ส่งรูปตาชั่งก่อนได้) · ยกเลิกเสีย
 🔗 ${APP}`;
 
 async function handleText(t: string): Promise<string | null> {
@@ -320,7 +370,8 @@ Deno.serve(async (req) => {
           const out = await handleImage(ev);
           if (out) await reply(ev.replyToken, out);
         } else if (ev.message.type === "text") {
-          const out = (await handlePrepText(gid, ev.message.text.trim().replace(/\s+/g, " "))) ?? (await handleText(ev.message.text));
+          const mt = ev.message.text.trim().replace(/\s+/g, " ");
+          const out = (await handlePrepText(gid, mt)) ?? (await handleWaste(ev, gid, mt)) ?? (await handleText(ev.message.text));
           if (out) await reply(ev.replyToken, out);
         }
       } catch (e) {
