@@ -118,7 +118,8 @@ async function par(sendTo?: string, dowOverride?: number) {
   }
   const nToday = Object.values(today).flat().length, nUrg = Object.values(urgent).flat().length;
   const bo: any[] = await rpc("st_backorders", {}).catch(() => []);
-  if (!nToday && !nUrg && !bo.length) return { note: "วันนี้ไม่มีของต้องสั่ง", sent_to: 0 };
+  const ex: any[] = await rpc("st_expiry_alerts", { p_days: 2 }).catch(() => []);
+  if (!nToday && !nUrg && !bo.length && !ex.length) return { note: "วันนี้ไม่มีของต้องสั่ง", sent_to: 0 };
   const loc = (l: string) => (l === "bar" ? " [บาร์]" : "");
   const qty = (r: any) => f(/^(kg|g|l|ml|กก|กรัม|ลิตร)/i.test(r.unit ?? "") ? r.order : Math.ceil(r.order));
   const line = (r: any) => `${r.red ? "🔴" : r.extra ? "⚪" : "🟡"} ${(r.name ?? "").replace(/^\[\d+\]\s*/, "")}${loc(r.location)}\n   เหลือ ${f(r.qty)} ${r.unit} / Min ${f(r.min)} → สั่ง ${qty(r)} ${r.unit}`;
@@ -133,6 +134,7 @@ async function par(sendTo?: string, dowOverride?: number) {
   const parts: string[] = [`🛒 อย่าลืมสั่งของ (${DOW[dow]} ${d.getUTCDate()}/${d.getUTCMonth() + 1})\n📅 ถึงวันสั่ง ${Object.keys(today).length} ซัพ · ${nToday} รายการ${nUrg ? `\n⚠️ ด่วน (ยังไม่ถึงวันสั่ง) ${nUrg} รายการ` : ""}`];
   parts.push(...blocksOf(today, true));
   if (nUrg) { parts.push("━━━━━━━━━━\n⚠️ ด่วน — ยังไม่ถึงวันสั่งปกติ แต่เหลือน้อยมาก/หมด"); parts.push(...blocksOf(urgent, true)); }
+  if (ex.length) parts.push(`━━━━━━━━━━\n⏰ ใกล้หมดอายุ / เลยแล้ว (FIFO) ${ex.length} รายการ\n` + ex.slice(0, 25).map((x) => `• ${short(x.name)} เหลือ ${f(x.qty)} ${x.unit} · ${x.days_left < 0 ? `เลยมา ${-x.days_left} วัน` : x.days_left === 0 ? "หมดวันนี้" : `อีก ${x.days_left} วัน`} (รับ ${String(x.lot).slice(5)})`).join("\n"));
   if (bo.length) { const D: Record<string, string> = { service: "บริการ", hot: "ครัวร้อน", cold: "ครัวเย็น", bar: "บาร์" }; parts.push(`━━━━━━━━━━\n⏳ ค้างจ่ายให้แผนก ${bo.length} รายการ\n` + bo.slice(0, 30).map((x) => `• ${D[x.dept] ?? x.dept}: ${short(x.name)} ${f(x.qty)} ${x.unit} (ตั้งแต่ ${String(x.since).slice(5)})`).join("\n")); }
   const msgs: string[] = []; let cur = "";
   for (const b of parts) { if (cur && (cur + "\n\n" + b).length > 4500) { msgs.push(cur); cur = b; } else cur = cur ? cur + "\n\n" + b : b; }
@@ -168,6 +170,9 @@ async function weekly(sendTo?: string, from?: string, to?: string) {
   for (const x of r.odd_dept ?? []) sus.push(`• ${D[x.dept] ?? x.dept} เบิก ${short(x.name)} ${f(x.wk)} ${x.unit} — ไม่อยู่ในรายการที่แผนกนี้ใช้`);
   for (const x of r.front_spike ?? []) sus.push(`• หน้าบ้านใช้ ${short(x.name)} ${f(x.wk)} ${x.unit} (ปกติ ~${f(x.avg4)}/สัปดาห์)`);
   for (const x of r.front_negative ?? []) sus.push(`• หน้าบ้าน ${short(x.name)} ${dd(x.count_date)}: ยอดนับเพิ่มขึ้น ${f(-x.used)} ${x.unit} ทั้งที่ไม่มีของเข้า`);
+  if (r.prep?.length) out.push("🔪 Yield แปรรูป\n" + r.prep.map((x: any) => `• ${short(x.name)} ${f(x.kg_in)} kg · yield ${x.yield ?? "-"}%${x.yield_prev ? ` (ก่อนหน้า ${x.yield_prev}%${x.yield != null && x.yield < x.yield_prev - 2 ? " 🔻" : ""})` : ""}${+x.missing > 0.1 ? ` · หาย ${f(x.missing)} kg ⚠️` : ""}`).join("\n"));
+  if (r.waste_total) out.push(`🗑 ของเสีย ฿${f(r.waste_total)}\n` + Object.entries(r.waste_by_station ?? {}).map(([k, v]) => `${({ cold: "ครัวเย็น", hot: "ครัวร้อน", bar: "บาร์", service: "บริการ", store: "สโตร์" } as any)[k] ?? k} ฿${f(v as number)}`).join(" · ") +
+    (r.waste_top?.length ? "\n" + r.waste_top.map((x: any) => `• ${short(x.name)} ${f(x.qty)} ${x.unit} ฿${f(x.cost)}${x.reasons ? ` (${x.reasons})` : ""}`).join("\n") : ""));
   out.push("⚠️ เบิก/ใช้ น่าสงสัย\n" + (sus.length ? sus.join("\n") : "✅ ไม่พบจุดผิดปกติ (ข้อมูลเบิก/นับยังน้อย จะแม่นขึ้นเมื่อใช้ระบบครบ 4 สัปดาห์)"));
   const msgs: string[] = []; let cur = "";
   for (const b of out) { if (cur && (cur + "\n\n" + b).length > 4500) { msgs.push(cur); cur = b; } else cur = cur ? cur + "\n\n" + b : b; }
