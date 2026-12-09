@@ -37,6 +37,8 @@ tr.click{cursor:pointer}tr.click:hover{background:#faf8f3}
 .hide{display:none!important}@media(max-width:520px){.hm{display:none}table{font-size:13px}}.qty{width:84px;text-align:right}
 .dtile{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;background:#fbfaf8}.dname{font-weight:700;font-size:15px;margin-bottom:8px}.dact{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}.dact button{border:1px solid var(--line);background:#fff;border-radius:9px;padding:9px 6px;font:inherit;font-size:13px;cursor:pointer}.dact button.key{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:600}
 .bigbtn{display:block;text-align:center;background:var(--ink);color:#fff;border-radius:12px;padding:16px;font-weight:700;font-size:17px;cursor:pointer}.dnwait{background:#fff8e6;border-radius:9px;padding:10px;margin:10px 0 0}.dnbad{background:#fdecec;border-radius:9px;padding:10px;margin:10px 0 0}.dnrow{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px;cursor:pointer;background:#fff}.dnrow.need{border-color:var(--warn);background:#fffaf0}.dnst{display:flex;gap:6px;white-space:nowrap}.dnst span{border-radius:12px;padding:2px 9px;font-size:13px;font-weight:600}.dnst .ok{background:#e8f5e9;color:var(--ok)}.dnst .chk{background:#fff3d6;color:#9a6200}.dnfix{background:#fffaf0;border:1px solid var(--warn);border-radius:10px;padding:10px;margin:8px 0}.dnline{border-top:1px dashed var(--line);padding:8px 0}.dnline:first-of-type{border-top:0}
+.dnbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bigbtn small{display:block;font-weight:400;font-size:12px;opacity:.8;margin-top:2px}.bigbtn.sec{background:#fff;color:var(--ink);border:2px solid var(--ink)}.dnrow.wait{border-color:#3b5b92;background:#f2f5fb}.dnst .wt{background:#e3eaf6;color:#3b5b92}.dnq{width:80px;text-align:right;padding:6px;border:1px solid var(--line);border-radius:8px;font:inherit}.dnconf{background:#f2f5fb;border:1px solid #3b5b92;border-radius:10px;padding:10px;margin:8px 0}
+.poo{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}.poo summary{cursor:pointer;font-weight:600}.poorow{display:flex;justify-content:space-between;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-top:6px;cursor:pointer;background:#fff}
 @media print{header,nav,.noprint{display:none!important}body{background:#fff;padding:0}.card{border:0}}
 </style>
 </head>
@@ -344,38 +346,45 @@ function printForm(type,key){
 const canDN=()=>S.me&&(S.me.is_admin||S.me.can_issue||S.me.can_receive);
 const vsh=v=>(v||'ไม่ทราบชื่อร้าน').replace(/บริษัท|จำกัด|\(มหาชน\)|ห้างหุ้นส่วน/g,'').trim();
 function dnCard(){return canDN()?`<div class="card noprint dncard"><h2>📥 ใบส่งของ</h2><p class="mute" style="margin:-4px 0 10px">ของมาถึง → สแกนใบส่งของ → กดปุ่มนี้ ระบบลงสต๊อกให้เลย</p>
- <label class="bigbtn">📷 อัปใบส่งของ<input type="file" accept="application/pdf,image/*" multiple style="display:none" onchange="dnUp(this.files);this.value=''"></label>
- <div id="dnProg"></div><div id="dnList"><p class="mute">กำลังโหลด…</p></div></div>`:''}
+ <div class="dnbtns"><label class="bigbtn">⚡ อัปแล้วลงเลย<small>สต๊อกขึ้นทันที</small><input type="file" accept="application/pdf,image/*" multiple style="display:none" onchange="dnUp(this.files,true);this.value=''"></label>
+ <label class="bigbtn sec">👀 อัปแล้วตรวจก่อน<small>ตรวจแล้วค่อยกด "รับของ"</small><input type="file" accept="application/pdf,image/*" multiple style="display:none" onchange="dnUp(this.files,false);this.value=''"></label></div>
+ <div id="dnProg"></div><div id="dnList"><p class="mute">กำลังโหลด…</p></div><div id="poOpen"></div></div>`:''}
 async function fileB64(f){
   if(f.type.startsWith('image/')){const img=await createImageBitmap(f);const k=Math.min(1,2200/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);return {mime:'image/jpeg',data:c.toDataURL('image/jpeg',.85).split(',')[1]}}
   const b=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<b.length;i+=0x8000)s+=String.fromCharCode(...b.subarray(i,i+0x8000));return {mime:f.type||'application/pdf',data:btoa(s)}}
-async function dnUp(files){const fs=[...files];if(!fs.length)return;let ok=0,bad=[];
+async function dnUp(files,auto){const fs=[...files];if(!fs.length)return;let ok=0,bad=[];
   for(const [k,f] of fs.entries()){$('dnProg').innerHTML=`<p class="dnwait">⏳ กำลังอ่านใบที่ ${k+1} จาก ${fs.length}… (ใบละประมาณ 10–20 วินาที)</p>`;
     try{if(f.size>15e6)throw new Error('ไฟล์ใหญ่เกิน 15MB');const b=await fileB64(f);
-      const r=await fetch(SB+'/functions/v1/dn-read',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:S.pin,name:f.name,...b})});const j=await r.json();
+      const r=await fetch(SB+'/functions/v1/dn-read',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:S.pin,name:f.name,auto,...b})});const j=await r.json();
       if(!r.ok||j.error)throw new Error(j.error||r.status);ok++;if(j.docs.some(d=>d.duplicate))toast('มีใบที่เคยอัปแล้ว ข้ามให้')}
     catch(e){bad.push(`${f.name}: ${e.message}`)}}
   $('dnProg').innerHTML=bad.length?`<div class="dnbad">❌ อ่านไม่ได้ ${bad.length} ไฟล์<br><span class="mute">${bad.map(esc).join('<br>')}</span><br>ลองสแกนใหม่ให้ตรงและชัดขึ้น</div>`:'';
-  if(ok)toast(`✅ อ่านแล้ว ${ok} ไฟล์`);dnLoad();load().catch(()=>{})}
-async function dnLoad(){if(!$('dnList'))return;let L;try{L=await rpc('st_dn_list',{p_pin:S.pin,p_days:3})}catch(e){$('dnList').innerHTML='';return}
+  if(ok)toast(auto?`✅ อ่านแล้ว ${ok} ไฟล์ ลงสต๊อกแล้ว`:`👀 อ่านแล้ว ${ok} ไฟล์ — แตะใบเพื่อตรวจแล้วกดรับของ`);dnLoad();load().catch(()=>{})}
+async function poLoad(){if(!$('poOpen'))return;let P;try{P=await rpc('st_po_open',{})}catch(e){return}S.poo=P;$('poOpen').innerHTML=P.length?`<details class="poo"><summary>📄 PO รอของเข้า <b>${P.length}</b> ใบ</summary>${P.map(p=>`<div class="poorow" onclick="poShow('${p.po}')"><div><b>${esc(vsh(p.vendor))}</b><div class="mute">${p.po} · สั่ง ${p.date||''} · ${(p.lines||[]).length} รายการ</div></div><span class="mute">›</span></div>`).join('')}<p class="mute" style="margin:8px 0 0">PO จะหายไปเองเมื่ออัปใบส่งของหรือใบรับ TVS ที่ตรงกัน</p></details>`:'<p class="mute" style="margin-top:10px">📄 ไม่มี PO ค้างรับ</p>'}
+function poShow(no){const p=S.poo.find(x=>x.po===no);openM(`<div class="row"><h2 style="flex:5">${esc(vsh(p.vendor))}</h2><button class="btn sec" style="flex:0" onclick="closeM()">✕</button></div><p class="mute">${p.po} · สั่งวันที่ ${p.date||''}</p><table>${(p.lines||[]).map(l=>`<tr><td>${esc(l.name)}</td><td class="n">${f2(l.qty)} ${esc(l.unit||'')}</td></tr>`).join('')}</table><p style="margin-top:14px"><button class="btn sec" onclick="poClose('${p.po}')">ปิด PO นี้ (ของไม่มา / ยกเลิก)</button></p>`)}
+async function poClose(no){if(!confirm('ปิด PO '+no+' ? (ใช้เมื่อของไม่มาหรือยกเลิกสั่ง)'))return;try{await rpc('st_po_close',{p_po:no});closeM();toast('ปิดแล้ว');poLoad()}catch(e){toast(e.message)}}
+async function dnLoad(){poLoad();if(!$('dnList'))return;let L;try{L=await rpc('st_dn_list',{p_pin:S.pin,p_days:3})}catch(e){$('dnList').innerHTML='';return}
   S.dn=L;if(!L.length){$('dnList').innerHTML='<p class="mute">ยังไม่มีใบส่งของใน 3 วันนี้</p>';return}
-  $('dnList').innerHTML=L.map(d=>{const ls=d.lines||[],chk=ls.filter(l=>l.status==='check'),ok=ls.filter(l=>l.status==='posted'||l.status==='tvs');
-   return `<div class="dnrow ${chk.length?'need':''}" onclick="dnOpen(${d.id})"><div><b>${esc(vsh(d.vendor))}</b><div class="mute">${d.date||''}${d.doc_no?' · '+esc(d.doc_no):''}</div></div>
-    <div class="dnst">${ok.length?`<span class="ok">✅ ${ok.length}</span>`:''}${chk.length?`<span class="chk">🟡 ${chk.length}</span>`:''}</div></div>`}).join('')}
+  $('dnList').innerHTML=L.map(d=>{const ls=d.lines||[],chk=ls.filter(l=>l.status==='check'),ok=ls.filter(l=>l.status==='posted'||l.status==='tvs'),wait=!d.confirmed;
+   return `<div class="dnrow ${wait?'wait':chk.length?'need':''}" onclick="dnOpen(${d.id})"><div><b>${esc(vsh(d.vendor))}</b><div class="mute">${d.date||''}${d.doc_no?' · '+esc(d.doc_no):''}</div></div>
+    <div class="dnst">${wait?`<span class="wt">⏳ รอกดรับ</span>`:ok.length?`<span class="ok">✅ ${ok.length}</span>`:''}${chk.length?`<span class="chk">🟡 ${chk.length}</span>`:''}</div></div>`}).join('')}
 function dnOpen(id){const d=S.dn.find(x=>x.id===id),ls=d.lines||[];const chk=ls.filter(l=>l.status==='check');
   const opts=S.bal.map(b=>`<option value="${esc(b.name)} · ${b.code}">`).join('');
-  const st={posted:'✅ ลงสต๊อกแล้ว',tvs:'✅ ใช้ยอดใบรับ TVS',skip:'➖ ข้าม',check:'🟡 ต้องดู'};
+  const st={ready:'⏳ รอกดรับ',posted:'✅ ลงสต๊อกแล้ว',tvs:'✅ ใช้ยอดใบรับ TVS',skip:'➖ ข้าม',check:'🟡 ต้องดู'};
   openM(`<div class="row"><h2 style="flex:5">${esc(vsh(d.vendor))}</h2><button class="btn sec" style="flex:0" onclick="closeM()">✕</button></div>
    <p class="mute">${d.date||''}${d.doc_no?' · ใบที่ '+esc(d.doc_no):''}${d.po_no?' · '+esc(d.po_no):''} · อัปโดย ${esc(d.by||'')}</p>
+   ${!d.confirmed?`<div class="dnconf"><b>ตรวจรายการด้านล่างให้ตรงกับของที่มาจริง</b><p class="mute" style="margin:2px 0 8px">ถ้าถูกแล้ว กดปุ่มนี้ สต๊อกจะขึ้นทันที</p><button class="bigbtn" style="width:100%;border:0" onclick="dnConfirm(${d.id})">✓ รับของ ${ls.filter(l=>l.status==='ready').length} รายการ</button></div>`:`<p class="mute">✅ รับของแล้ว${d.confirmed_by?' โดย '+esc(d.confirmed_by):''}</p>`}
    ${chk.length?`<div class="dnfix"><b>🟡 ${chk.length} รายการนี้ระบบไม่แน่ใจ</b><p class="mute" style="margin:2px 0 8px">เลือกว่าเป็นของอะไร + เช็คจำนวน แล้วกด ✓ · ถ้าไม่ใช่ของสต๊อก กด ข้าม</p><datalist id="dnItems">${opts}</datalist>
     ${chk.map(l=>`<div class="dnline"><div class="mute">ในใบเขียนว่า: <b style="color:var(--ink)">${esc(l.name)}</b>${l.qty!=null?' · '+f2(l.qty)+' '+esc(l.unit_read||''):''}</div>
      <input list="dnItems" id="dnI${l.id}" placeholder="พิมพ์ค้นหาของ…" value="${l.code?esc((l.item||'')+' · '+l.code):''}">
      <div class="row" style="margin-top:6px"><input id="dnQ${l.id}" type="number" step="any" inputmode="decimal" value="${l.qty??''}" placeholder="จำนวน"><button class="btn" style="flex:0" onclick="dnFix(${l.id})">✓</button><button class="btn sec" style="flex:0" onclick="dnFix(${l.id},1)">ข้าม</button></div></div>`).join('')}</div>`:'<p>✅ ลงสต๊อกครบแล้ว ไม่มีอะไรต้องทำ</p>'}
-   <h3>รายการในใบ</h3><table>${ls.map(l=>`<tr><td>${esc(l.item||l.name)}<div class="mute">${st[l.status]||l.status}${l.note?' · '+esc(l.note):''}</div></td><td class="n">${l.qty!=null?f2(l.qty):''} ${esc(l.unit||l.unit_read||'')}</td></tr>`).join('')}</table>
+   <h3>รายการในใบ</h3><table>${ls.map(l=>`<tr><td>${esc(l.item||l.name)}<div class="mute">${st[l.status]||l.status}${l.note?' · '+esc(l.note):''}</div></td><td class="n">${!d.confirmed&&l.status==='ready'?`<input class="dnq" type="number" step="any" inputmode="decimal" value="${l.qty}" onchange="dnQty(${l.id},'${l.code}',this.value)">`:(l.qty!=null?f2(l.qty):'')} ${esc(l.unit||l.unit_read||'')}</td></tr>`).join('')}</table>${!d.confirmed?'<p class="mute">มาไม่ครบหรือน้ำหนักไม่ตรง แก้ตัวเลขในช่องได้เลย ก่อนกดรับของ</p>':''}
    ${S.me?.is_admin?`<p style="margin-top:12px"><button class="btn sec" onclick="dnDel(${d.id})">🗑 ลบใบนี้ (อัปผิด)</button></p>`:''}`)}
 async function dnFix(id,skip){try{let code=null,q=null;if(!skip){const v=$('dnI'+id).value,m=v.match(/(\d{10})\s*$/);if(!m)return toast('เลือกของจากรายการก่อน');code=m[1];q=+$('dnQ'+id).value;if(!(q>0))return toast('ใส่จำนวน')}
   const r=await rpc('st_dn_fix',{p_pin:S.pin,p_line:id,p_code:code,p_qty:q});toast(r==='posted'?'✅ ลงสต๊อกแล้ว':r==='tvs'?'มีในใบรับ TVS แล้ว':r==='skip'?'ข้ามแล้ว':'บันทึกแล้ว');
   const did=S.dn.find(d=>d.lines.some(l=>l.id===id)).id;await dnLoad();dnOpen(did);load().catch(()=>{})}catch(e){toast(e.message)}}
+async function dnQty(id,code,v){const q=+v;if(!(q>=0))return toast('ใส่ตัวเลข');try{if(q===0)await rpc('st_dn_fix',{p_line:id,p_code:null,p_qty:null});else await rpc('st_dn_fix',{p_line:id,p_code:code,p_qty:q});toast(q===0?'ตัดออกแล้ว (ของไม่มา)':'แก้แล้ว');const did=S.dn.find(d=>d.lines.some(l=>l.id===id)).id;await dnLoad();dnOpen(did)}catch(e){toast(e.message)}}
+async function dnConfirm(id){try{const r=await rpc('st_dn_confirm',{p_id:id});toast(`✅ รับของแล้ว ลงสต๊อก ${r.posted} รายการ`);await dnLoad();dnOpen(id);load().catch(()=>{})}catch(e){toast(e.message)}}
 async function dnDel(id){if(!confirm('ลบใบส่งของนี้ และเอายอดที่ลงสต๊อกออก?'))return;try{await rpc('st_dn_delete',{p_pin:S.pin,p_id:id});closeM();toast('ลบแล้ว');dnLoad();load().catch(()=>{})}catch(e){toast(e.message)}}
 function rImport(){
   if(!canRecv()){$('p-import').innerHTML='<div class="card"><p>หน้านี้สำหรับผู้ดูแล/ผู้ลงใบรับ — เข้าสู่ระบบที่มุมขวาบน</p></div>';return}

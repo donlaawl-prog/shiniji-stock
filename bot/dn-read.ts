@@ -64,7 +64,7 @@ Deno.serve(async (req) => {
     const docs = (res.docs ?? []).filter((d: any) => (d.lines ?? []).length);
     if (!docs.length) return json({ error: "ไม่เจอรายการสินค้าในไฟล์นี้" }, 422);
     const out = [];
-    for (const d of docs) out.push({ vendor: d.vendor, doc_no: d.doc_no, ...(await rpc("st_dn_save", { p_doc: d, p_by: u.name, p_file: body.name ?? null })) });
+    for (const d of docs) out.push({ vendor: d.vendor, doc_no: d.doc_no, ...(await rpc("st_dn_save", { p_doc: d, p_by: u.name, p_file: body.name ?? null, p_auto: body.auto !== false })) });
     return json({ ok: true, docs: out });
   } catch (e) { return json({ error: String(e) }, 500); }
 });
