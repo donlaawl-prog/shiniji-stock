@@ -423,6 +423,7 @@ function rImport(){
   $('p-import').innerHTML=dnCard()+`
   <div class="card"><h2>1. นำเข้าใบรับจาก TVS</h2><p class="mute">ไฟล์ Export ใบรับ (.xls/.xlsx) — ใบรับที่เคยนำเข้าแล้วจะข้ามให้อัตโนมัติ</p>
    <input type="file" id="grFile" accept=".xls,.xlsx" onchange="readGR(this.files[0])"><div id="grOut"></div></div>
+  <div class="card" id="codeCard"><h2>🔢 รหัสสินค้า</h2><p class="mute">ยึดไฟล์มาสเตอร์ที่ปรึกษา · ของใหม่ใช้เลขว่างที่น้อยที่สุดในหมวดก่อน (รหัสที่เลิกใช้ / เลขที่หายไป) ค่อยเปิดเลขถัดไป · ทุกรหัสที่เปิดเข้ารายการส่ง TVS ให้เอง</p><div id="codeT" class="mute">กำลังโหลด…</div></div>
   <div class="card"><h2>2. ตั้งยอดตั้งต้น (จากใบนับ)</h2><p class="mute">วางข้อมูล 2 คอลัมน์: รหัส [tab] จำนวน — หรืออัปโหลด Excel ที่มีคอลัมน์ รหัส, จำนวน</p>
    <div class="row"><select id="opLoc"><option value="store">สโตร์หลังบ้าน</option><option value="bar">สโตร์บาร์</option></select><input id="opDate" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
    <textarea id="opTxt" rows="5" style="margin-top:8px" placeholder="1101010001	3.5"></textarea>
@@ -437,8 +438,41 @@ function rImport(){
    <p class="mute" style="margin-top:10px">Webhook URL (ใส่ใน LINE):<br><b style="word-break:break-all">${SB}/functions/v1/line-bot</b></p></div>
   <div class="card"><h2>⚠ ใบรับหน่วยไม่ตรงกับรหัส (${units.length})</h2><p class="mute">ต้องแก้หน่วยใน TVS หรือแก้ใบรับ ไม่งั้นยอด/ราคาเพี้ยน</p>
    <table>${Object.values(units.reduce((a,g)=>{const k=g.item_code;(a[k]=a[k]||{...g,n:0}).n++;return a},{})).map(g=>{const b=S.bal.find(x=>x.code===g.item_code)||{name:g.item_code};return `<tr class="click" onclick="item('${g.item_code}')"><td>${esc(b.name)}<div class="mute">${g.item_code}</div></td><td class="warn">${esc(g.flag.replace('unit:','รับเป็น '))}</td><td class="n">${g.n} ครั้ง</td></tr>`}).join('')}</table></div>`;secStatus();usersLoad();groupsLoad();schedLoad();
-  dnLoad();
+  dnLoad();codeLoad();
 }
+let CATS=[],TEMPS=[],CFREE=[],CTMP=null;
+const KIND={reuse:'ใช้รหัสเดิมที่เลิกใช้',gap:'เลขที่หายไป',new:'เปิดเลขถัดไป'};
+async function codeLoad(){if(!$('codeT'))return;try{[CATS,TEMPS]=await Promise.all([CATS.length?CATS:rpc('st_cats',{}),rpc('st_temp_list',{})]);const fx=await rpc('st_tvs_fix_list',{});
+ $('codeT').innerHTML=`
+ <h3 style="margin:6px 0">＋ เปิดรหัสสินค้าใหม่</h3>
+ ${CTMP?`<p class="warn">แทนรหัสชั่วคราว ${esc(CTMP.code)} · ${esc(CTMP.name)} <a href="#" onclick="CTMP=null;codeLoad();return false">ยกเลิก</a></p>`:''}
+ <input id="ncName" placeholder="ชื่อสินค้า เช่น นูเทลล่าเฮเซลนัท (350กรัม/ขวด)" value="${esc(CTMP?.name||'')}">
+ <div class="row" style="margin-top:8px"><select id="ncCat" onchange="codeFree()"><option value="">— เลือกหมวด —</option>${CATS.filter(c=>!c.cat.startsWith('1808')).map(c=>`<option value="${c.cat}">${c.cat} · ${esc(c.label||'')} (${c.n})</option>`).join('')}</select>
+  <input id="ncUnit" placeholder="หน่วยซื้อ เช่น bt, kg, pack" value="${esc(CTMP?.unit||'')}" style="max-width:150px"></div>
+ <div class="row" style="margin-top:8px"><select id="ncLoc"><option value="store">เก็บสโตร์หลังบ้าน</option><option value="bar">เก็บสโตร์บาร์</option><option value="none">ไม่ใช่ของสต๊อก</option></select></div>
+ <div id="ncFree" style="margin-top:8px"></div>
+ <h3 style="margin:16px 0 6px">รหัสชั่วคราวที่ยังไม่จับคู่ (${TEMPS.length})</h3>
+ ${TEMPS.length?`<p class="mute">ใบรับที่ลงรหัส 03-/04- ยังไม่เข้าสต๊อก · จับคู่กับรหัสที่มีอยู่ หรือเปิดรหัสใหม่ · จับคู่แล้วให้อัปไฟล์ TVS ช่วงนั้นซ้ำ ใบรับจะลงเอง</p>
+ <datalist id="itemDL">${S.bal.map(b=>`<option value="${b.code}">${esc(b.name)}</option>`).join('')}</datalist>
+ ${TEMPS.map((t,i)=>`<div class="ucard"><div><b>${esc(t.name)}</b><div class="mute">${esc(t.code)} · ${t.n} ใบ · ล่าสุด ${thd(t.last)} · ${t.price!=null?'฿'+f0(t.price)+'/'+esc(t.unit||''):''} · ${esc(vsh(t.vendor||''))}</div></div>
+  <div class="row" style="margin-top:6px"><input id="tm${i}" list="itemDL" placeholder="รหัส 10 หลักที่มีอยู่"><button class="btn" style="flex:0;white-space:nowrap" onclick="tmMap(${i})">จับคู่</button><button class="btn sec" style="flex:0;white-space:nowrap" onclick="tmNew(${i})">เปิดรหัสใหม่</button></div></div>`).join('')}`:'<p class="mute">ไม่มี 👍</p>'}
+ <h3 style="margin:16px 0 6px">รายการรอส่ง TVS (${fx.length})</h3>
+ ${fx.length?`<table>${fx.map(f=>`<tr><td>${esc(f.kind)}</td><td><b>${f.code}</b> ${esc(f.name)}<div class="mute">${esc(f.detail||'')}</div></td></tr>`).join('')}</table><button class="btn sec" style="margin-top:8px" onclick='fixXlsx(${JSON.stringify(fx).replace(/'/g,"&#39;")})'>⬇ ดาวน์โหลดไฟล์ส่ง TVS</button>`:'<p class="mute">ยังไม่มี</p>'}`;
+}catch(e){$('codeT').textContent=e.message}}
+async function codeFree(){const c=$('ncCat').value;$('ncFree').innerHTML='';if(!c)return;try{CFREE=await rpc('st_code_free',{p_cat:c,p_limit:5});
+ $('ncFree').innerHTML=`<p class="mute">เลือกรหัส (ระบบเลือกเลขน้อยสุดไว้ให้แล้ว)</p>${CFREE.map((f,i)=>`<label class="tg" style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input type="radio" name="ncPick" value="${f.code}" ${i?'':'checked'}><span><b>${f.code}</b> · ${KIND[f.kind]}${f.old_name?`<div class="mute">เดิม: ${esc(f.old_name)}</div>`:''}</span></label>`).join('')}
+ <button class="btn" style="margin-top:8px" onclick="codeOpen()">เปิดรหัสนี้</button>`}catch(e){toast(e.message)}}
+async function codeOpen(){const pick=document.querySelector('input[name=ncPick]:checked');if(!pick)return;const f=CFREE.find(x=>x.code===pick.value);
+ if(f.old_name&&!confirm(`รหัส ${f.code} เดิมเป็น "${f.old_name}" (เลิกใช้แล้ว)\nจะเปลี่ยนเป็น "${$('ncName').value}" ใช่ไหม`))return;
+ try{const r=await rpc('st_open_code',{p_cat:$('ncCat').value,p_name:$('ncName').value,p_unit:$('ncUnit').value,p_location:$('ncLoc').value,p_code:pick.value,p_temp_code:CTMP?.code||null,p_temp_name:CTMP?.name??null});
+ toast(`✅ ${r.kind} ${r.code}`);CTMP=null;CATS=[];await load();codeLoad()}catch(e){toast(e.message)}}
+async function tmMap(i){const t=TEMPS[i],c=($('tm'+i).value||'').trim();if(!/^\d{10}$/.test(c))return toast('ใส่รหัส 10 หลัก');
+ const b=S.bal.find(x=>x.code===c);if(!confirm(`จับคู่ ${t.code} "${t.name}"\n→ ${c} ${b?b.name:''} ?`))return;
+ try{await rpc('st_map_temp',{p_temp_code:t.code,p_temp_name:t.name,p_real_code:c});toast('✅ จับคู่แล้ว · อัปไฟล์ TVS ช่วงนั้นซ้ำเพื่อลงสต๊อก');codeLoad()}catch(e){toast(e.message)}}
+function tmNew(i){CTMP=TEMPS[i];codeLoad().then(()=>{$('codeCard').scrollIntoView({behavior:'smooth'});$('ncCat').focus()})}
+function fixXlsx(fx){const rows=fx.map((f,i)=>({'#':i+1,'ประเภท':f.kind,'รหัส':f.code,'สินค้า':f.name,'รายละเอียด':f.detail||'','วันที่':String(f.at).slice(0,10),'โดย':f.by_who||''}));
+ const ws=XLSX.utils.json_to_sheet(rows);ws['!cols']=[{wch:4},{wch:16},{wch:12},{wch:44},{wch:60},{wch:11},{wch:12}];const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'รายการแก้ไข TVS');
+ XLSX.writeFile(wb,`รายการแก้ไข_TVS_${new Date().toISOString().slice(0,10)}.xlsx`)}
 async function usersLoad(){try{const us=await rpc('st_list_users',{});$('usersT').innerHTML=`<input class="bigq" style="margin:0 0 8px" placeholder="🔍 ค้นหาชื่อพนักงาน" oninput="document.querySelectorAll('.ucard').forEach(c=>c.style.display=c.dataset.n.includes(this.value.toLowerCase())?'':'none')">${us.map(u=>`<div class="ucard" data-u="${esc(u.code)}" data-n="${esc((u.name+' '+u.code).toLowerCase())}"><div class="row"><div><b>${esc(u.name)}</b> <span class="mute">${esc(u.code)} · ${esc(u.dept_code||'')}</span></div><button class="btn sec" style="flex:0;padding:5px 12px" onclick="saveUser('${esc(u.code)}')">บันทึก</button></div>
    <div class="utg"><span class="mute">เบิกให้:</span>${Object.entries(DEPT).map(([k,v])=>`<label class="tg"><input type="checkbox" class="uD" value="${k}" ${u.req_depts.includes(k)?'checked':''}><span>${v}</span></label>`).join('')}</div>
    <div class="utg"><span class="mute">สิทธิ์:</span>${[['uDa','ดูภาพรวม',u.can_view_dash],['uS','ดูสต๊อก',u.can_view_stock],['uI','จ่าย/นับ (สโตร์)',u.can_issue],['uR','ลงใบรับ',u.can_receive],['uA','ผู้ดูแล',u.is_admin]].map(([c,t,v])=>`<label class="tg"><input type="checkbox" class="${c}" ${v?'checked':''}><span>${t}</span></label>`).join('')}</div></div>`).join('')}`}catch(e){$('usersT').textContent=e.message}}
@@ -464,11 +498,11 @@ let GRROWS=[];
 function readGR(file){sheetRows(file,rows=>{
   // TVS GR export: buyer,date,gr,inv,po,code,name,unit,vat,qty,pre(net),vatamt,amt,price,vendor
   const d=v=>v instanceof Date?new Date(v.getTime()-v.getTimezoneOffset()*6e4).toISOString().slice(0,10):String(v).slice(0,10);
-  GRROWS=rows.filter(r=>r[2]&&/^GR/i.test(String(r[2]))&&r[5]).map(r=>({date:d(r[1]),gr:String(r[2]),po:r[4],code:String(r[5]).replace(/\.0$/,''),unit:r[7],qty:+r[9],net:+r[10],amount:+r[12],vendor:r[14]}));
+  GRROWS=rows.filter(r=>r[2]&&/^GR/i.test(String(r[2]))&&r[5]).map(r=>({date:d(r[1]),gr:String(r[2]),po:r[4],code:String(r[5]).replace(/\.0$/,''),name:r[6]==null?'':String(r[6]).trim(),unit:r[7],qty:+r[9],net:+r[10],amount:+r[12],vendor:r[14]}));
   const gs=new Set(GRROWS.map(r=>r.gr));
   $('grOut').innerHTML=`<p>${GRROWS.length} บรรทัด · ${gs.size} ใบรับ · ${GRROWS[0]?.date||''} ถึง ${GRROWS.at(-1)?.date||''}</p><button class="btn" onclick="doGR()">นำเข้า</button>`})}
 async function doGR(){try{const r=await rpc('st_import_gr',{p_rows:GRROWS});
-  $('grOut').innerHTML=`<p>✅ ใหม่ ${r.new} · ซ้ำข้าม ${r.dup} · รับแล้วเบิกเลย ${r.front}</p>${r.unknown.length?`<p class="warn">ไม่รู้จักรหัส ${r.unknown.length} บรรทัด (เช่นรหัส 04/03): ${[...new Set(r.unknown.map(u=>u.code))].join(', ')}</p>`:''}${r.unit_mismatch.length?`<p class="warn">หน่วยไม่ตรง ${r.unit_mismatch.length} บรรทัด</p>`:''}`;await load()}catch(e){toast(e.message)}}
+  $('grOut').innerHTML=`<p>✅ ใหม่ ${r.new} · ซ้ำข้าม ${r.dup} · รับแล้วเบิกเลย ${r.front}</p>${r.mapped?`<p>🔁 รหัสชั่วคราวที่จับคู่แล้ว ลงเป็นรหัสจริง ${r.mapped} บรรทัด</p>`:''}${r.unknown.length?`<p class="warn">รหัสชั่วคราว/ไม่รู้จัก ${r.unknown.length} บรรทัด ยังไม่ลงสต๊อก → จับคู่ที่การ์ด 🔢 รหัสสินค้า ด้านล่าง</p>`:''}${r.unit_mismatch.length?`<p class="warn">หน่วยไม่ตรง ${r.unit_mismatch.length} บรรทัด</p>`:''}`;await load();if(S.role==='admin')codeLoad()}catch(e){toast(e.message)}}
 function readOpen(file){sheetRows(file,rows=>{$('opTxt').value=rows.filter(r=>r[0]&&/^\d{10}$/.test(String(r[0]).trim())&&r[1]!=null).map(r=>String(r[0]).trim()+'\t'+r[1]).join('\n')})}
 async function saveOpen(){const rows=$('opTxt').value.split('\n').map(l=>l.trim().split(/[\t,; ]+/)).filter(p=>/^\d{10}$/.test(p[0])&&p[1]!==undefined&&!isNaN(+p[1])).map(p=>({code:p[0],qty:+p[1]}));
   if(!rows.length)return toast('ไม่พบข้อมูล');if(!confirm(`ตั้งยอด ${rows.length} รายการ ที่ ${LOC[$('opLoc').value]} วันที่ ${$('opDate').value}?`))return;
