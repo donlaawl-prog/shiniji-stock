@@ -56,6 +56,7 @@ body.nonav main{padding-bottom:16px}
   <section id="p-stock" class="hide"></section>
   <section id="p-req" class="hide"></section>
   <section id="p-import" class="hide"></section>
+  <section id="p-recon" class="hide"></section>
 </main>
 <nav>
   <button data-p="home" class="on"><b>📊</b>ภาพรวม</button>
@@ -107,13 +108,13 @@ async function load(){if(!S.me){S.bal=[];S.gr=[];DI=[];FI=[];return}
   NMDUP=null;[S.bal,S.gr,DI,FI,FS]=await Promise.all(['balance','gr','dept_items','front_items','front_stock'].map(w=>rpc('st_data',{p_what:w})));
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{S.page=b.dataset.p;document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));render()});
-const PAGES={home:()=>canDash(),stock:()=>canStock(),req:()=>canReq()||canIssue(),import:()=>canRecv()};
+const PAGES={home:()=>canDash(),stock:()=>canStock(),req:()=>canReq()||canIssue(),import:()=>canRecv(),recon:()=>canDash()};
 function render(){document.querySelectorAll('nav button').forEach(b=>b.style.display=S.me&&PAGES[b.dataset.p]()?'':'none');
-  if(!S.me||!Object.values(PAGES).some(f=>f())){['home','stock','req','import'].forEach(p=>$('p-'+p).classList.add('hide'));$('p-home').classList.remove('hide');$('p-home').innerHTML=S.me?'<div class="card"><h2>ยังไม่มีสิทธิ์</h2><p>ติดต่อผู้ดูแลให้มอบสิทธิ์ก่อนครับ</p></div>':'<div class="card"><h2>Shiniji Store</h2><p>เข้าสู่ระบบด้วยรหัสพนักงาน + PIN ลงเวลา</p><button class="btn" onclick="askPin()">เข้าสู่ระบบ</button></div>';return}
+  if(!S.me||!Object.values(PAGES).some(f=>f())){['home','stock','req','import','recon'].forEach(p=>$('p-'+p).classList.add('hide'));$('p-home').classList.remove('hide');$('p-home').innerHTML=S.me?'<div class="card"><h2>ยังไม่มีสิทธิ์</h2><p>ติดต่อผู้ดูแลให้มอบสิทธิ์ก่อนครับ</p></div>':'<div class="card"><h2>Shiniji Store</h2><p>เข้าสู่ระบบด้วยรหัสพนักงาน + PIN ลงเวลา</p><button class="btn" onclick="askPin()">เข้าสู่ระบบ</button></div>';return}
   if(!PAGES[S.page]()){S.page=Object.keys(PAGES).find(k=>PAGES[k]())}
-  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x.dataset.p===S.page));
-  const nv=Object.values(PAGES).filter(f=>f()).length;document.querySelector('nav').style.display=nv>1?'':'none';document.body.classList.toggle('nonav',nv<=1);
-  ['home','stock','req','import'].forEach(p=>$('p-'+p).classList.toggle('hide',p!==S.page));({home:rHome,stock:rStock,req:rReq,import:rImport})[S.page]()}
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x.dataset.p===(S.page==='recon'?'home':S.page)));
+  const nv=[...document.querySelectorAll('nav button')].filter(b=>PAGES[b.dataset.p]()).length;document.querySelector('nav').style.display=nv>1?'':'none';document.body.classList.toggle('nonav',nv<=1);
+  ['home','stock','req','import','recon'].forEach(p=>$('p-'+p).classList.toggle('hide',p!==S.page));({home:rHome,stock:rStock,req:rReq,import:rImport,recon:rRecon})[S.page]()}
 function go(p){S.page=p;render();scrollTo(0,0);reqWake()}
 
 // ---------- HOME
@@ -141,6 +142,7 @@ function rHome(){
    <div class="card kpi"><div class="l">ซื้อเดือน ${thm(cur)}</div><div class="v">฿${f0(sum(S.gr.filter(g=>m(g.doc_date)===cur)))}</div></div>
    <div class="card kpi click" onclick="goLow()"><div class="l">ต่ำกว่า Par</div><div class="v ${low.length?'low':''}">${low.length} <span style="font-size:14px">ตัว</span></div><div class="s">${urgent?`<span class="low">ด่วน ${urgent} ตัว</span> · `:''}แตะเพื่อดู ›</div></div>
   </div>
+  <div class="card click" onclick="go('recon')"><div class="row"><h2>🔁 ชนยอดขาย × บอม</h2><span class="mute" style="flex:0">›</span></div><p class="mute" style="margin:0">อัปยอดขาย POS → เทียบของที่ควรใช้ตามสูตร กับของที่เบิก/ใช้จริง</p></div>
   ${adm&&(noOpen||unitBad)?`<div class="card adm"><b>🔧 สำหรับแอดมิน</b><div class="mute">${noOpen?`ยังไม่มียอดตั้งต้น ${noOpen} รายการ`:''}${noOpen&&unitBad?' · ':''}${unitBad?`ใบรับหน่วยไม่ตรง ${unitBad} บรรทัด (30 วัน)`:''}</div></div>`:''}
   ${low.length?`<div class="card"><div class="row"><h2>🛒 ต้องสั่ง</h2><button class="btn sec" style="flex:0;white-space:nowrap" onclick="goLow()">ดูทั้งหมด ${low.length} ›</button></div>
    <p class="mute" style="margin:-4px 0 6px">${low.length>12?'12 ตัวที่เหลือน้อยที่สุด ':''}แยกตามซัพที่ซื้อล่าสุด</p>
@@ -149,6 +151,65 @@ function rHome(){
   <div class="card"><h2>ซื้อจากใครเยอะสุด · ${thm(cur)}</h2>${tv.map(([v,a])=>`<div style="margin:6px 0"><div class="row" style="font-size:13px"><span>${esc(vsh(v))}</span><span style="flex:0;white-space:nowrap">฿${f0(a)}</span></div><div class="bar" style="width:${a/mx*100}%"></div></div>`).join('')||'<p class="mute">ยังไม่มีข้อมูล</p>'}</div>`;
 }
 function goLow(){S.loc='store';S.cat='';S.q='';S.low=true;go('stock')}
+
+// ---------- RECON: POS sales x BOM vs actual
+const ymd=d=>{const t=new Date(d.getTime()+7*3600e3);return t.toISOString().slice(0,10)};
+const dAdd=(s,n)=>{const d=new Date(s+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+const thd2=s=>{const [y,m,d]=s.split('-');return `${+d}/${+m}`};
+async function rRecon(){
+  const yd=dAdd(ymd(new Date()),-1);S.rc=S.rc||{d1:(yd>='2026-12-15'&&dAdd(yd,-6)<'2026-12-15')?'2026-12-15':dAdd(yd,-6),d2:yd,f:'all',q:''};
+  $('p-recon').innerHTML=`<div class="card"><div class="row"><h2>🔁 ชนยอดขาย × บอม</h2><button class="btn sec" style="flex:0;white-space:nowrap" onclick="go('home')">← กลับ</button></div>
+   <p class="mute" style="margin:0">ยอดขาย POS × สูตรบอม = <b>ควรใช้</b> · เทียบกับ <b>ใช้จริง</b> = เบิก/ปรับยอดจากสโตร์ + ของหน้าร้านที่ลดลง (จากใบนับคืนก่อน → คืนสุดท้าย)</p></div>
+  <div class="card"><h3 style="margin-top:0">① อัปยอดขาย POS</h3>
+   <p class="mute" style="margin:-4px 0 8px">TVS → รายงาน "ยอดขายตาม Item" → เลือกช่วงวันที่ → ดาวน์โหลด Excel · แล้วเลือกวันที่ด้านล่างให้ตรงกับไฟล์ (อัปรายวันดีที่สุด)</p>
+   <div class="row" style="gap:8px"><label style="flex:0">ตั้งแต่</label><input type="date" id="pd1" value="${yd}"><label style="flex:0">ถึง</label><input type="date" id="pd2" value="${yd}"></div>
+   <label class="bigbtn" style="margin-top:10px">📎 เลือกไฟล์ยอดขาย (.xls / .xlsx)<input type="file" id="pf" accept=".xls,.xlsx,.csv" hidden onchange="posUp(this)"></label>
+   <div id="pList" style="margin-top:10px"><div class="mute">กำลังโหลด…</div></div></div>
+  <div class="card"><h3 style="margin-top:0">② รายงาน</h3>
+   <div class="row" style="gap:8px"><input type="date" id="rd1" value="${S.rc.d1}"><span style="flex:0">–</span><input type="date" id="rd2" value="${S.rc.d2}"><button class="btn" style="flex:0;white-space:nowrap" onclick="runRecon()">ดูรายงาน</button></div>
+   <div id="rOut" style="margin-top:10px"></div></div>`;
+  posList();if(S.rc.data)drawRecon()}
+async function posList(){try{const b=await rpc('st_pos_list',{});$('pList').innerHTML=b.length?`<div class="mute" style="font-size:12px;margin-bottom:4px">ไฟล์ที่อัปแล้ว</div>`+b.slice(0,14).map(x=>`<div class="lrow"><span>${thd2(x.d1)}${x.d2!==x.d1?' – '+thd2(x.d2):''} <span class="mute">· ${x.n_rows} รายการ · ฿${f0(x.amount)}</span></span><button class="chip" style="flex:0" onclick="posDel(${x.id})">ลบ</button></div>`).join(''):'<div class="mute">ยังไม่มีไฟล์ยอดขาย</div>'}catch(e){$('pList').innerHTML=`<div class="warn">${esc(e.message)}</div>`}}
+async function posDel(id){if(!confirm('ลบไฟล์ยอดขายนี้?'))return;try{await rpc('st_pos_delete',{p_id:id});toast('ลบแล้ว');posList()}catch(e){toast(e.message)}}
+function posParse(rows){const num=v=>v==null||v===''?null:+String(v).replace(/,/g,'');let h=-1,ix={};
+  for(let i=0;i<Math.min(rows.length,15);i++){const r=(rows[i]||[]).map(x=>String(x??'').trim());if(r.includes('Product')&&r.some(x=>/Sales Amount/i.test(x))){h=i;r.forEach((x,j)=>ix[x]=j);break}}
+  if(h<0)throw new Error('ไม่ใช่ไฟล์ "ยอดขายตาม Item" ของ TVS (ไม่เจอหัวคอลัมน์ Product / Sales Amount)');
+  const g=k=>Object.keys(ix).find(x=>x.toLowerCase()===k.toLowerCase());const c={grp:ix[g('Group Cat')],cat:ix[g('Category')],code:ix[g('Product Code')],name:ix[g('Product')],price:ix[g('Price')],qty:ix[g('Unit')],amount:ix[Object.keys(ix).find(x=>/Sales Amount/i.test(x))]};
+  const out=[];for(const r of rows.slice(h+1)){if(!r)continue;const name=r[c.name],grp=String(r[c.grp]??'').trim(),cat=String(r[c.cat]??'').trim();
+    if(name==null||String(name).trim()===''||grp==='Total'||cat==='Total')continue;const q=num(r[c.qty]);if(q==null||isNaN(q))continue;
+    out.push({code:String(r[c.code]??''),name:String(name).trim(),grp,cat,price:num(r[c.price]),qty:q,amount:num(r[c.amount])})}
+  return out}
+function posUp(inp){const f=inp.files[0];inp.value='';if(!f)return;const d1=$('pd1').value,d2=$('pd2').value;if(!d1||!d2)return toast('เลือกวันที่ก่อน');
+  sheetRows(f,async rows=>{try{const out=posParse(rows);if(!out.length)throw new Error('ไม่พบรายการขาย');
+    if(!confirm(`อัปยอดขาย ${thd2(d1)}${d2!==d1?' – '+thd2(d2):''}\n${out.length} รายการ · ฿${f0(out.reduce((a,x)=>a+(x.amount||0),0))}\nถูกต้องไหม?`))return;
+    const r=await rpc('st_pos_upload',{p_d1:d1,p_d2:d2,p_file:f.name,p_rows:out});toast(`อัปแล้ว ${r.rows} รายการ · จับคู่บอมได้ ${r.mapped_pct??0}% ของยอดขาย`);posList()}catch(e){toast(e.message)}})}
+async function runRecon(){const d1=$('rd1').value,d2=$('rd2').value;if(!d1||!d2||d2<d1)return toast('เลือกช่วงวันที่ให้ถูก');S.rc.d1=d1;S.rc.d2=d2;$('rOut').innerHTML='<div class="mute">กำลังคำนวณ…</div>';
+  try{S.rc.data=await rpc('st_recon',{p_d1:d1,p_d2:d2});drawRecon()}catch(e){$('rOut').innerHTML=`<div class="warn">${esc(e.message)}</div>`}}
+function rcSet(k,v){S.rc[k]=v;drawRecon()}
+function drawRecon(){const D=S.rc.data;if(!D)return;const R=D.rows||[];const sumb=k=>R.reduce((a,x)=>a+(+x[k]||0),0);
+  const th=sumb('theory_b'),us=sumb('used_b'),df=us-th,ws=sumb('waste_b');const pct=D.sales?df/D.sales*100:null;
+  const fg=c=>/^11012[67]|^12020\d09/.test(c);
+  let rows=R.filter(x=>!fg(x.code));if(S.rc.f==='over')rows=rows.filter(x=>+x.diff_b>0);if(S.rc.f==='under')rows=rows.filter(x=>+x.diff_b<0);
+  if(S.rc.q){const q=S.rc.q.toLowerCase();rows=rows.filter(x=>x.name.toLowerCase().includes(q)||x.code.includes(q))}
+  const warn=[];if(D.days_covered<D.days)warn.push(`ยอดขายมีแค่ ${D.days_covered}/${D.days} วัน — อัปยอดขายวันที่ขาดก่อน ตัวเลขถึงจะเทียบได้`);
+  if(!D.front_counts)warn.push('ยังไม่มีใบนับหน้าบ้าน ทั้งคืนก่อนเริ่มและคืนสุดท้ายของช่วง — "ใช้จริง" ตอนนี้ = ของที่เบิกออกจากสโตร์อย่างเดียว');
+  const sgn=v=>(v>0?'+':'')+f2(v);
+  $('rOut').innerHTML=`<div class="grid">
+    <div class="card kpi"><div class="l">ยอดขาย</div><div class="v">฿${f0(D.sales)}</div><div class="s">ผูกบอมได้ ${D.sales?Math.round(D.sales_mapped/D.sales*100):0}%</div></div>
+    <div class="card kpi"><div class="l">ควรใช้ตามสูตร</div><div class="v">฿${f0(th)}</div><div class="s">${D.sales?(th/D.sales*100).toFixed(1)+'% ของยอดขาย':''}</div></div>
+    <div class="card kpi"><div class="l">ใช้จริง</div><div class="v">฿${f0(us)}</div><div class="s">ของเสียที่แจ้ง ฿${f0(ws)}</div></div>
+    <div class="card kpi"><div class="l">ต่าง</div><div class="v ${df>0?'low':''}">${df>0?'+':(df<0?'-':'')}฿${f0(Math.abs(df))}</div><div class="s">${pct!=null?(pct>0?'+':'')+pct.toFixed(1)+'% ของยอดขาย':''}</div></div></div>
+   ${warn.map(w=>`<div class="dnwait" style="margin:8px 0">⚠️ ${esc(w)}</div>`).join('')}
+   <div class="row" style="gap:6px;flex-wrap:wrap;margin:10px 0">${[['all','ทั้งหมด'],['over','ใช้เกินสูตร'],['under','ใช้น้อยกว่าสูตร']].map(([k,t])=>`<button class="chip ${S.rc.f===k?'on':''}" style="flex:0;white-space:nowrap" onclick="rcSet('f','${k}')">${t}</button>`).join('')}<input placeholder="ค้นหา…" value="${esc(S.rc.q)}" onchange="rcSet('q',this.value)" style="flex:1;min-width:120px"></div>
+   <div class="mute" style="font-size:12px;margin-bottom:4px">เรียงจากต่างมากสุด (บาท) · แดง = ใช้เกินสูตร · ส้ม = ใช้น้อยกว่าสูตร (ยังไม่เบิก / ยังไม่นับ / สูตรสูงไป)</div>
+   ${rows.slice(0,80).map(x=>{const c=+x.diff_b>0?'low':(+x.diff_b<0?'warn':'mute');return `<div class="lrow" style="align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)"><span><b style="font-weight:600">${esc(nm(x.name))}</b>
+      <div class="mute" style="font-size:12px">ควรใช้ ${f2(x.theory)} · ใช้จริง ${f2(x.used)} ${esc(x.unit||'')}${x.waste?` · เสีย ${f2(x.waste)}`:''}</div>
+      <div class="mute" style="font-size:11px">เบิก ${f2(x.issued)}${+x.adjusted?` · ปรับยอดนับ ${sgn(x.adjusted)}`:''}${x.counted?` · หน้าร้านลดลง ${sgn(x.front_chg)}`:''}${x.insub?' · มีในซอส/สูตรย่อยด้วย (ยังไม่ถูกคิดในควรใช้)':''}</div></span>
+      <span class="n" style="flex:0;white-space:nowrap;text-align:right"><b class="${c}">${sgn(x.diff)} ${esc(x.unit||'')}</b><div class="${c}" style="font-size:13px">${+x.diff_b>0?'+':(+x.diff_b<0?'-':'')}฿${f0(Math.abs(x.diff_b))}</div></span></div>`}).join('')||'<p class="mute">ไม่มีรายการ</p>'}
+   ${rows.length>80?`<p class="mute">แสดง 80 จาก ${rows.length} รายการ</p>`:''}
+   ${D.unmapped?.length?`<details class="card" style="margin-top:12px"><summary><b>🍽 ขายแล้วแต่ยังไม่ผูกบอม (${D.unmapped.length})</b> <span class="mute">— ส่งชื่อให้ผู้ดูแลผูกสูตร</span></summary>${D.unmapped.map(u=>`<div class="lrow"><span>${esc(u.name)} <span class="mute">· ${esc(u.grp||'')}</span></span><span class="n" style="flex:0;white-space:nowrap">${f2(u.qty)} · ฿${f0(u.amount)}</span></div>`).join('')}</details>`:''}
+   ${D.incomplete?.length?`<details class="card"><summary><b>🧾 เมนูที่ขาย แต่บอมยังไม่ครบ (${D.incomplete.length})</b></summary>${D.incomplete.map(u=>`<div class="lrow"><span>${esc(u.name||'')}</span><span class="n" style="flex:0">${f2(u.qty)}</span></div>`).join('')}</details>`:''}`}
+
 
 // ---------- STOCK
 function rStock(){
