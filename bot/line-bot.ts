@@ -178,49 +178,201 @@ async function handlePrepText(gid: string, m: string): Promise<string | null> {
 const ST_WORD: Record<string, string> = { "เย็น": "cold", "ครัวเย็น": "cold", "ร้อน": "hot", "ครัวร้อน": "hot", "บาร์": "bar", "บริการ": "service", "สโตร์": "store", "หลังบ้าน": "store" };
 const ST_NAME: Record<string, string> = { cold: "ครัวเย็น", hot: "ครัวร้อน", bar: "บาร์", service: "บริการ", store: "สโตร์หลังบ้าน" };
 const SCALE_PROMPT = `Photo of food on a digital kitchen scale. Read the number on the scale display. Return JSON {"weight":number|null,"unit":"kg"|"g"|null}. If the display is not readable return nulls.`;
-async function scaleFromLastPhoto(gid: string, uid: string | null) {
-  const rows: any[] = await sb(`st_bot_log?select=payload,at&msg_type=eq.image&group_id=eq.${encodeURIComponent(gid)}${uid ? `&user_id=eq.${encodeURIComponent(uid)}` : ""}&at=gt.${new Date(Date.now() - 15 * 60e3).toISOString()}&order=at.desc&limit=1`);
-  const mid = rows[0]?.payload?.message_id; if (!mid) return null;
+// ---------- WASTE v2: photo of scale + 1–2 words + one tap. Drafts in st_waste_draft; buttons are LINE quick-reply postbacks "w|<draft>|<field>|<value>"
+const REASONS = ["ช้ำ/เสีย", "หมดอายุ", "ทำตก/หก", "ทำผิด/ลูกค้าคืน", "อื่นๆ"];
+const REASON_WORDS: [RegExp, string][] = [
+  [/^(ช้ำ|เน่า|บูด|เหม็น|ขึ้นรา|ไหม้|เละ|เสีย)$/, "ช้ำ/เสีย"], [/^(หมดอายุ|เก่า|ค้าง|เลยวัน)$/, "หมดอายุ"],
+  [/^(ตก|หก|ทำตก|ทำหก|แตก|ร่วง)$/, "ทำตก/หก"], [/^(ผิด|ทำผิด|คืน|ลูกค้าคืน|ตีกลับ|ทำเกิน)$/, "ทำผิด/ลูกค้าคืน"]];
+const UNIT_RE = /^(kg|กก|กิโล|โล|g|กรัม|ลูก|ชิ้น|แพ็ค|แพค|pack|ขวด|bt|ตัว|ที่|ถุง|กล่อง|แผ่น|ขา|หัว|ซอง)$/i;
+const norm = (s: string) => (s ?? "").toLowerCase().replace(/[\s่้๊๋็์ะ]/g, "");
+const lbl = (s: string) => { const t = short(s); return t.length > 20 ? t.slice(0, 19) + "…" : t; };
+// button labels for a candidate list: short Thai name, plus the distinguishing (English) part when two look the same
+function candLabels(cs: any[]) {
+  const base = (n: string) => short(n).replace(/^FG\./, "").replace(/^เนื้อปลา|^ปลา/, "");
+  const cnt: Record<string, number> = {}; cs.forEach((c) => { const b = base(c.name); cnt[b] = (cnt[b] ?? 0) + 1; });
+  return cs.map((c) => { const b = base(c.name); if (cnt[b] < 2) return lbl(b);
+    const ex = [...(c.name ?? "").matchAll(/\(([^)]*)\)/g)].map((m) => m[1]).filter((x) => !/^\d|kg|pack|pcs|กก|กรัม/i.test(x));
+    const tail = ex[ex.length - 1] ?? c.code.slice(-4); const room = 20 - tail.length - 1; return (b.slice(0, Math.max(room, 4)) + " " + tail).slice(0, 20); });
+}
+type QR = { label: string; data: string; text?: string };
+async function replyQ(token: string, text: string, qr: QR[] = []) {
+  const msg: any = { type: "text", text: text.slice(0, 4900) };
+  if (qr.length) msg.quickReply = { items: qr.slice(0, 13).map((q) => ({ type: "action", action: { type: "postback", label: q.label.slice(0, 20), data: q.data, displayText: (q.text ?? q.label).slice(0, 300) } })) };
+  await fetch("https://api.line.me/v2/bot/message/reply", { method: "POST", headers: { Authorization: `Bearer ${LINE_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ replyToken: token, messages: [msg] }) });
+}
+async function readScale(mid: string) {
   const img = await lineImage(mid);
   const r = await gfetch({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: SCALE_PROMPT }, { inline_data: { mime_type: img.mime, data: img.b64 } }] }], generationConfig: { responseMimeType: "application/json", temperature: 0 } }) });
   const j = await r.json(); const t = j?.candidates?.[0]?.content?.parts?.[0]?.text; if (!t) return null;
   let x = JSON.parse(t); if (Array.isArray(x)) x = x[0];
   if (!x?.weight) return null;
-  return { qty: x.unit === "g" ? x.weight / 1000 : x.weight, unit: "kg", photo: mid };
+  return { qty: x.unit === "g" ? x.weight / 1000 : +x.weight, unit: "kg", photo: mid };
 }
-async function handleWaste(ev: any, gid: string, m: string): Promise<string | null> {
+async function scaleFromLastPhoto(gid: string, uid: string | null) {
+  const rows: any[] = await sb(`st_bot_log?select=payload,at&msg_type=eq.image&group_id=eq.${encodeURIComponent(gid)}${uid ? `&user_id=eq.${encodeURIComponent(uid)}` : ""}&at=gt.${new Date(Date.now() - 10 * 60e3).toISOString()}&order=at.desc&limit=1`);
+  const mid = rows[0]?.payload?.message_id; if (!mid) return null;
+  const used: any[] = await sb(`st_waste_draft?select=id&photo=eq.${encodeURIComponent(mid)}&status=not.in.(replaced,cancel)&limit=1`);
+  if (used.length) return null; // that photo already belongs to another waste entry
+  return await readScale(mid);
+}
+async function personOf(gid: string, uid: string | null) {
+  if (!uid) return { name: null as string | null, station: null as string | null };
+  const p: any[] = await sb(`st_line_people?select=display_name,station&user_id=eq.${encodeURIComponent(uid)}`);
+  let name = p[0]?.display_name ?? null;
+  if (!name) { try { const r = await fetch(`https://api.line.me/v2/bot/group/${gid}/member/${uid}`, { headers: { Authorization: `Bearer ${LINE_TOKEN}` } }); name = (await r.json()).displayName ?? null; } catch { /* ignore */ }
+    await sb("st_line_people", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ user_id: uid, display_name: name }) }).catch(() => {}); }
+  return { name, station: p[0]?.station ?? null };
+}
+const setStationMemory = (uid: string | null, st: string) => uid ? sb("st_line_people", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ user_id: uid, station: st, updated_at: new Date().toISOString() }) }).catch(() => {}) : null;
+const dUpd = (id: number, o: Record<string, unknown>) => sb(`st_waste_draft?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ ...o, updated_at: new Date().toISOString() }) });
+async function openDraft(gid: string, uid: string | null, statuses = "open,need_qty") {
+  if (!uid) return null;
+  const r: any[] = await sb(`st_waste_draft?select=*&group_id=eq.${encodeURIComponent(gid)}&user_id=eq.${encodeURIComponent(uid)}&status=in.(${statuses})&created_at=gt.${new Date(Date.now() - 30 * 60e3).toISOString()}&order=id.desc&limit=1`);
+  return r[0] ?? null;
+}
+
+// pick the item: learned alias (≥2 picks) → strong name match → single candidate in the station → else ask
+async function resolveItem(q: string, station: string | null) {
+  const cands: any[] = await rpc("st_find_item", { p_q: q, p_station: station });
+  const al: any[] = await sb(`st_item_alias?select=item_code,hits&alias=eq.${encodeURIComponent(norm(q))}&hits=gte.2&order=hits.desc&limit=2`);
+  if (al.length === 1 || (al.length > 1 && al[0].hits > al[1].hits)) {
+    const hit = cands.find((c) => c.code === al[0].item_code) ?? (await rpc("st_find_item", { p_q: al[0].item_code, p_station: station }))[0];
+    if (hit) return { item: hit, cands };
+  }
+  if (!cands.length) return { item: null, cands };
+  const nq = norm(q);
+  const strong = cands.filter((c) => [nq, "ปลา" + nq, "เนื้อ" + nq, "เนื้อปลา" + nq].includes(norm(short(c.name))));
+  if (strong.length === 1) return { item: strong[0], cands };
+  if (cands.length === 1) return { item: cands[0], cands };
+  if (station) { const inSt = cands.filter((c) => (c.stations ?? []).includes(station)); if (inSt.length === 1 && cands.filter((c) => (c.stations ?? []).length).length === 1) return { item: inSt[0], cands }; }
+  return { item: null, cands };
+}
+
+// ask for whatever is still missing, or save
+async function advance(d: any, token: string, uid: string | null) {
+  const it0 = d.item_code ? (d.cands ?? []).find((c: any) => c.code === d.item_code) ?? (await rpc("st_find_item", { p_q: d.item_code, p_station: d.station }))[0] : null;
+  let it: any = null;
+  if (it0) {
+    let cs: any[] = d.cands ?? []; if (cs.length < 2 || !cs.some((c: any) => c.code === it0.code)) cs = await rpc("st_find_item", { p_q: short(it0.name).replace(/^FG\./, ""), p_station: null }).catch(() => [it0]);
+    const i = cs.findIndex((c: any) => c.code === it0.code);
+    it = { ...it0, name: i >= 0 && cs.length > 1 ? candLabels(cs)[i] : short(it0.name) };
+  }
+  if (!it) {
+    const c = (d.cands ?? []).slice(0, 5);
+    const L = candLabels(c);
+    return replyQ(token, `"${d.q}" มีหลายตัว เลือกตัวที่เสียครับ`, [...c.map((x: any, i: number) => ({ label: L[i], data: `w|${d.id}|i|${x.code}`, text: short(x.name) + " " + (L[i].split(" ").slice(-1)[0] ?? "") })), { label: "ไม่มีในนี้", data: `w|${d.id}|x|none`, text: "ไม่มีในนี้" }]);
+  }
+  if (!d.station) {
+    const p = await personOf(d.group_id, uid);
+    const sts: string[] = it.stations ?? [];
+    let st: string | null = null;
+    if (p.station) st = p.station; // each person's own station (remembered after first answer); type ร้อน/เย็น to override
+    else if (sts.length === 1) st = sts[0];
+    else if (!sts.length && it.location === "bar") st = "bar";
+    if (st) { d.station = st; await dUpd(d.id, { station: st }); }
+    else {
+      const opts = sts.length ? sts : ["cold", "hot", "service", "bar", "store"];
+      return replyQ(token, `${short(it.name)} — เสียที่แผนกไหนครับ`, opts.map((s) => ({ label: ST_NAME[s], data: `w|${d.id}|s|${s}` })));
+    }
+  }
+  if (d.qty == null) {
+    const sc = await scaleFromLastPhoto(d.group_id, uid).catch(() => null);
+    if (sc) { d.qty = sc.qty; d.unit_in = "kg"; d.photo = sc.photo; await dUpd(d.id, { qty: d.qty, unit_in: "kg", photo: d.photo }); }
+    else { await dUpd(d.id, { status: "need_qty" }); return replyQ(token, `${short(it.name)} (${ST_NAME[d.station]}) — ส่งรูปของบนตาชั่ง หรือพิมพ์จำนวน เช่น 0.8 (หน่วย ${it.unit})`, [{ label: "ยกเลิก", data: `w|${d.id}|x|cancel`, text: "ยกเลิก" }]); }
+  }
+  const cost = await sb(`st_balance?select=avg_cost,last_price&code=eq.${encodeURIComponent(it.code)}&limit=1`).then((r: any[]) => +(r[0]?.avg_cost ?? r[0]?.last_price ?? 0)).catch(() => 0);
+  if (!d.reason) {
+    await dUpd(d.id, { status: "open" });
+    const est = cost ? ` ≈ ฿${f(Math.round(cost * qtyStock(d, it)))}` : "";
+    return replyQ(token, `🗑 ${short(it.name)} ${f(d.qty)} ${d.unit_in ?? it.unit} · ${ST_NAME[d.station]}${est}${d.photo ? "\n(อ่านน้ำหนักจากรูป)" : ""}\nเลือกสาเหตุเพื่อบันทึก`,
+      [...REASONS.map((r, i) => ({ label: r, data: `w|${d.id}|r|${i}` })), { label: "ยกเลิก", data: `w|${d.id}|x|cancel`, text: "ยกเลิก" }]);
+  }
+  // save
+  const p = await personOf(d.group_id, uid);
+  const q = qtyStock(d, it);
+  const res: any = await rpc("st_waste_add", { p_date: today(), p_station: d.station, p_code: it.code, p_qty: +q.toFixed(4), p_qty_input: d.qty, p_unit_input: d.unit_in, p_reason: d.reason, p_line_user: uid, p_by: p.name, p_photo: d.photo, p_group: d.group_id, p_source: "bot" });
+  await dUpd(d.id, { status: "saved", waste_id: res.id });
+  await setStationMemory(uid, d.station);
+  return replyQ(token, `✅ บันทึกของเสีย ${ST_NAME[d.station]}\n${short(it.name)} ${f(d.qty)} ${d.unit_in ?? it.unit}${Math.abs(q - d.qty) > 1e-6 ? ` (= ${f(q)} ${it.unit})` : ""}${res.cost ? ` ≈ ฿${f(Math.round(res.cost))}` : ""}\nสาเหตุ: ${d.reason}${p.name ? " · " + p.name : ""}`,
+    [{ label: "ผิด ยกเลิก", data: `w|${d.id}|u|${res.id}`, text: "ยกเลิกรายการนี้" }]);
+}
+function qtyStock(d: any, it: any) {
+  const u = (d.unit_in ?? "").toLowerCase(), iu = (it.unit ?? "").toLowerCase();
+  if (!u || u === iu || (["kg", "กก", "กิโล", "โล"].includes(u) && iu === "kg")) return +d.qty;
+  const cu = it.count_units?.[d.station], ru = it.req_units?.[d.station];
+  if (cu && cu.u === d.unit_in && cu.f) return d.qty * +cu.f;
+  if (ru && ru.u === d.unit_in) return d.qty * +ru.f;
+  if ((u === "g" || u === "กรัม") && iu === "kg") return d.qty / 1000;
+  return +d.qty;
+}
+
+// text: "เสีย แซลมอน", "เสีย แซลมอน 0.8 ช้ำ", "ทิ้ง ไข่หวาน 2 ชิ้น ร้อน หมดอายุ"; or a bare number answering "พิมพ์จำนวน"
+async function handleWaste(ev: any, gid: string, m: string, token: string): Promise<boolean> {
+  const uid: string | null = ev.source.userId ?? null;
   if (/^ยกเลิกเสีย$/.test(m)) {
-    const last: any[] = await sb(`st_waste?select=id,item_code,qty&group_id=eq.${encodeURIComponent(gid)}&status=eq.saved&created_at=gt.${new Date(Date.now() - 12 * 3600e3).toISOString()}&order=id.desc&limit=1`);
-    if (!last.length) return "ไม่มีรายการของเสียให้ยกเลิก";
+    const last: any[] = await sb(`st_waste?select=id&group_id=eq.${encodeURIComponent(gid)}${uid ? `&line_user=eq.${encodeURIComponent(uid)}` : ""}&status=eq.saved&created_at=gt.${new Date(Date.now() - 12 * 3600e3).toISOString()}&order=id.desc&limit=1`);
+    if (!last.length) { await replyQ(token, "ไม่มีรายการของเสียของคุณให้ยกเลิก (ภายใน 12 ชม.)"); return true; }
     await rpc("st_waste_cancel_svc", { p_id: last[0].id });
-    return "↩️ ยกเลิกของเสียรายการล่าสุดแล้ว สต๊อกคืนให้แล้ว";
+    await replyQ(token, "↩️ ยกเลิกของเสียรายการล่าสุดแล้ว สต๊อกคืนให้แล้ว"); return true;
   }
-  const a = m.match(/^(เสีย|ของเสีย|ทิ้ง)\s+(.+)$/); if (!a) return null;
-  let toks = a[2].split(" "); let station: string | null = null;
-  toks = toks.filter((t) => { if (!station && ST_WORD[t]) { station = ST_WORD[t]; return false; } return true; });
-  const ni = toks.findIndex((t) => /^\d+(\.\d+)?$/.test(t));
-  const nameQ = (ni >= 0 ? toks.slice(0, ni) : toks.slice(0, 1)).join(" ");
-  let qty: number | null = ni >= 0 ? +toks[ni] : null; let unitIn: string | null = null; let rest = ni >= 0 ? toks.slice(ni + 1) : toks.slice(1);
-  if (rest.length && /^(kg|กก|กิโล|โล|g|กรัม|ลูก|ชิ้น|แพ็ค|แพค|pack|ขวด|bt|ตัว|ที่|ถุง|กล่อง|แผ่น|ขา|หัว)$/i.test(rest[0])) { unitIn = rest[0]; rest = rest.slice(1); }
-  const reason = rest.join(" ");
-  if (!nameQ) return "พิมพ์แบบนี้: เสีย แซลมอน 0.8 ช้ำ";
-  const cands: any[] = await rpc("st_find_item", { p_q: nameQ, p_station: station });
-  if (!cands.length) return `ไม่เจอ "${nameQ}" ในระบบ ลองพิมพ์ชื่อให้ยาวขึ้น`;
-  const it = cands[0];
-  let photo: string | null = null;
-  if (qty == null) { const sc = await scaleFromLastPhoto(gid, ev.source.userId ?? null).catch(() => null); if (sc) { qty = sc.qty; unitIn = "kg"; photo = sc.photo; } }
-  if (qty == null || qty <= 0) return `ใส่จำนวนด้วยครับ เช่น "เสีย ${short(it.name)} 0.8 ช้ำ" หรือส่งรูปตาชั่งก่อนแล้วพิมพ์ "เสีย ${short(it.name)} ช้ำ"`;
-  if (!station) station = it.stations.length ? (["cold", "hot", "bar"].find((s) => it.stations.includes(s)) ?? it.stations[0]) : "store";
-  // convert input unit → stock unit
-  let factor = 1; const iu = (it.unit ?? "").toLowerCase(); const u = (unitIn ?? "").toLowerCase();
-  if (u && !["kg", "กก", "กิโล", "โล"].includes(u) || iu !== "kg") {
-    const cu = it.count_units?.[station!]; const ru = it.req_units?.[station!];
-    if (u && cu && cu.u === unitIn && cu.f) factor = +cu.f;
-    else if (u && ru && ru.u === unitIn) factor = +ru.f;
-    else if ((u === "g" || u === "กรัม") && iu === "kg") factor = 0.001;
+  const num = m.match(/^(\d+(?:\.\d+)?)\s*(\S+)?$/);
+  if (num && (!num[2] || UNIT_RE.test(num[2]))) {
+    const d = await openDraft(gid, uid, "need_qty");
+    if (!d) return false;
+    d.qty = +num[1]; d.unit_in = num[2] ?? null; await dUpd(d.id, { qty: d.qty, unit_in: d.unit_in, status: "open" });
+    await advance(d, token, uid); return true;
   }
-  const res: any = await rpc("st_waste_add", { p_date: today(), p_station: station, p_code: it.code, p_qty: +(qty * factor).toFixed(4), p_qty_input: qty, p_unit_input: unitIn, p_reason: reason, p_line_user: ev.source.userId ?? null, p_by: null, p_photo: photo, p_group: gid, p_source: "bot" });
-  return `🗑 บันทึกของเสีย ${ST_NAME[station!]}: ${short(it.name)} ${f(qty)} ${unitIn ?? it.unit}${factor !== 1 ? ` (= ${f(qty * factor)} ${it.unit})` : ""}${res.cost ? ` ≈ ฿${f(Math.round(res.cost))}` : ""}${reason ? `\nสาเหตุ: ${reason}` : ""}${photo ? "\n(อ่านน้ำหนักจากรูปตาชั่ง)" : ""}\nผิด พิมพ์ "ยกเลิกเสีย"`;
+  const a = m.match(/^(เสีย|ของเสีย|ทิ้ง)\s+(.+)$/); if (!a) return false;
+  let station: string | null = null, qty: number | null = null, unitIn: string | null = null, reason: string | null = null; const name: string[] = [], extra: string[] = [];
+  for (const t of a[2].split(" ")) {
+    if (!station && ST_WORD[t]) { station = ST_WORD[t]; continue; }
+    if (qty == null && /^\d+(\.\d+)?$/.test(t)) { qty = +t; continue; }
+    if (qty != null && !unitIn && UNIT_RE.test(t)) { unitIn = t; continue; }
+    const rw = REASON_WORDS.find(([re]) => re.test(t));
+    if (!reason && rw && name.length) { reason = rw[1]; if (!rw[1].includes(t)) extra.push(t); continue; }
+    if (reason || qty != null) extra.push(t); else name.push(t);
+  }
+  const q = name.join(" ");
+  if (!q) { await replyQ(token, "พิมพ์ เสีย ตามด้วยชื่อของ เช่น เสีย แซลมอน (ส่งรูปตาชั่งก่อน ไม่ต้องใส่น้ำหนัก)"); return true; }
+  if (reason && extra.length) reason = `${reason} (${extra.join(" ")})`; else if (!reason && extra.length) reason = extra.join(" ");
+  if (station) await setStationMemory(uid, station);
+  const p = await personOf(gid, uid);
+  const { item, cands } = await resolveItem(q, station ?? p.station);
+  if (!cands.length && !item) { await replyQ(token, `ไม่เจอ "${q}" ในระบบ ลองพิมพ์ชื่ออื่น เช่น ชื่อในใบรับของ`); return true; }
+  await sb(`st_waste_draft?group_id=eq.${encodeURIComponent(gid)}&user_id=eq.${encodeURIComponent(uid ?? "")}&status=in.(open,need_qty)`, { method: "PATCH", body: JSON.stringify({ status: "replaced" }) }).catch(() => {});
+  const [d] = await sb("st_waste_draft", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ group_id: gid, user_id: uid, q, item_code: item?.code ?? null, cands, station, qty, unit_in: unitIn, reason }) });
+  await advance(d, token, uid); return true;
+}
+
+// button taps
+async function handlePostback(ev: any, gid: string) {
+  const [k, idS, field, val] = String(ev.postback?.data ?? "").split("|");
+  if (k !== "w") return;
+  const uid: string | null = ev.source.userId ?? null;
+  const rows: any[] = await sb(`st_waste_draft?select=*&id=eq.${+idS}`);
+  const d = rows[0]; if (!d || d.group_id !== gid) return;
+  if (field === "u") { // undo a saved one
+    const w: any[] = await sb(`st_waste?select=id,status&id=eq.${+val}`);
+    if (w[0]?.status === "saved") { await rpc("st_waste_cancel_svc", { p_id: +val }); await dUpd(d.id, { status: "undone" }); return replyQ(ev.replyToken, "↩️ ยกเลิกแล้ว สต๊อกคืนให้แล้ว"); }
+    return replyQ(ev.replyToken, "รายการนี้ยกเลิกไปแล้ว");
+  }
+  if (!["open", "need_qty"].includes(d.status)) return replyQ(ev.replyToken, d.status === "saved" ? "รายการนี้บันทึกไปแล้ว" : "รายการนี้ปิดไปแล้ว พิมพ์ เสีย [ชื่อของ] ใหม่ได้เลย");
+  if (field === "x") { await dUpd(d.id, { status: "cancel" }); return replyQ(ev.replyToken, val === "none" ? `พิมพ์ชื่อให้ชัดขึ้นอีกนิด เช่น "เสีย ทูน่าแช่แข็ง" หรือ "เสีย อากามิ"` : "ยกเลิกแล้ว ไม่ได้บันทึก"); }
+  if (field === "i") {
+    d.item_code = val; await dUpd(d.id, { item_code: val });
+    if (d.q) await sb("rpc/st_alias_hit", { method: "POST", body: JSON.stringify({ p_alias: norm(d.q), p_code: val }) }).catch(() => {});
+  } else if (field === "s") { d.station = val; await dUpd(d.id, { station: val }); await setStationMemory(uid, val); }
+  else if (field === "r") { d.reason = REASONS[+val] ?? "อื่นๆ"; await dUpd(d.id, { reason: d.reason }); }
+  return advance(d, ev.replyToken, uid);
+}
+
+// a scale photo sent while the bot is waiting for a quantity
+async function wasteFromImage(ev: any, gid: string) {
+  const d = await openDraft(gid, ev.source.userId ?? null, "need_qty"); if (!d) return false;
+  const sc = await readScale(ev.message.id).catch(() => null);
+  if (!sc) { await replyQ(ev.replyToken, "อ่านตัวเลขบนตาชั่งไม่ได้ ถ่ายใหม่ให้เห็นจอชัดๆ หรือพิมพ์จำนวนแทน"); return true; }
+  d.qty = sc.qty; d.unit_in = "kg"; d.photo = sc.photo; await dUpd(d.id, { qty: d.qty, unit_in: "kg", photo: d.photo, status: "open" });
+  await advance(d, ev.replyToken, ev.source.userId ?? null); return true;
 }
 
 async function handleImage(ev: any) {
@@ -295,7 +447,7 @@ const HELP = `🤖 คำสั่งบอท Shiniji Store
 • ยอดซื้อ หรือ ยอดซื้อ [ชื่อซัพ] — เดือนนี้เทียบเดือนก่อน
 • ส่งไฟล์ PO (PDF) — บอทเก็บไว้เทียบกับใบรับ
 • ส่งรูปใบแปรรูป (PRP) — บอทอ่าน yield แล้วพิมพ์ ok ยืนยัน
-• เสีย [ของ] [จำนวน] [สาเหตุ] — บันทึกของเสีย เช่น เสีย แซลมอน 0.8 ช้ำ (ส่งรูปตาชั่งก่อนได้) · ยกเลิกเสีย
+• ของเสีย: ส่งรูปของบนตาชั่ง แล้วพิมพ์ "เสีย แซลมอน" → แตะสาเหตุ (พิมพ์น้ำหนักเองได้ เช่น เสีย แซลมอน 0.8) · ยกเลิกเสีย
 🔗 ${APP}`;
 
 async function handleText(t: string): Promise<string | null> {
@@ -353,6 +505,7 @@ Deno.serve(async (req) => {
         const gid: string | undefined = ev.source?.groupId ?? ev.source?.roomId;
         if (ev.type === "join" && gid) { await groupInfo(gid); continue; } // stay silent; admin sets role on the web
         if (ev.type === "leave" && gid) { await sb(`st_groups?group_id=eq.${encodeURIComponent(gid)}`, { method: "PATCH", body: JSON.stringify({ left_at: new Date().toISOString() }) }); continue; }
+        if (ev.type === "postback" && gid) { const g0 = await groupInfo(gid); if (g0.role === "internal" || g0.role === "summary") await handlePostback(ev, gid); continue; }
         if (ev.type !== "message") continue;
         if (!gid) { if (ev.message.type === "text") await reply(ev.replyToken, "บอทนี้ใช้งานในกลุ่ม LINE ของร้านเท่านั้นครับ"); continue; }
         const g = await groupInfo(gid);
@@ -367,11 +520,16 @@ Deno.serve(async (req) => {
           const out = await handlePO(ev, gid);
           if (out) await reply(ev.replyToken, out);
         } else if (ev.message.type === "image") {
+          await log({ group_id: gid, user_id: ev.source.userId ?? null, msg_type: "image", payload: { message_id: ev.message.id, pre: true } });
+          if (await wasteFromImage(ev, gid)) continue;
           const out = await handleImage(ev);
           if (out) await reply(ev.replyToken, out);
         } else if (ev.message.type === "text") {
           const mt = ev.message.text.trim().replace(/\s+/g, " ");
-          const out = (await handlePrepText(gid, mt)) ?? (await handleWaste(ev, gid, mt)) ?? (await handleText(ev.message.text));
+          const pt = await handlePrepText(gid, mt);
+          if (pt) { await reply(ev.replyToken, pt); continue; }
+          if (await handleWaste(ev, gid, mt, ev.replyToken)) continue;
+          const out = await handleText(ev.message.text);
           if (out) await reply(ev.replyToken, out);
         }
       } catch (e) {
