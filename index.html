@@ -73,6 +73,7 @@ const SHEETS=[
  {i:'🛎️',n:'บริการ',d:'service',b:[{t:'📝 เขียนใบเบิก',f:"newReq('service')",k:'service',r:1},{t:'✍️ กรอกใบนับ',f:"cntForm('front','service')",k:'service'},{t:'🖨 ใบเบิก',f:"printForm('req','service')"},{t:'🖨 ใบนับ',f:"printForm('front','service')"}]},
  {i:'🍸',n:'บาร์',d:'bar',b:[{t:'📝 เขียนใบเบิก',f:"newReq('bar')",k:'bar',r:1},{t:'✍️ กรอกใบนับ',f:"cntForm('bar')",k:'bar'},{t:'🖨 ใบเบิก',f:"printForm('req','bar')"},{t:'🖨 ใบนับสโตร์บาร์',f:"printForm('count','bar')"}]},
  {i:'📦',n:'สโตร์หลังบ้าน',d:'store',b:[{t:'🖨 ใบนับสโตร์',f:"printForm('count','store')"},{t:'✍️ กรอกใบนับ',f:"cntForm('store')",k:'store'}]}];
+const isKg=b=>['kg','กก','กก.'].includes(String(b.unit||'').trim().toLowerCase());
 function seeDept(d){return canIssue()||S.me?.is_admin||(d!=='store'&&(S.me?.req_depts||[]).includes(d))}
 function canKey(k){return canIssue()||S.me?.is_admin||(k!=='store'&&(S.me?.req_depts||[]).includes(k))}
 
@@ -354,11 +355,11 @@ function beep(){try{const a=acGet();if(!a)return;if(a.state!=='running')a.resume
 setInterval(()=>{if(S.page==='req'&&!$('modal').classList.contains('on'))rReq(true).catch(()=>{})},30000);
 
 // ---------- KEY-IN COUNT (paper → system)
-function cntForm(kind,st){const groups=kind==='front'?formRows('front',st):formRows('count',kind);const two=kind==='front';
+function cntForm(kind,st){const groups=kind==='front'?formRows('front',st):formRows('count',kind);const two=kind==='front'&&groups.some(([c,a])=>a.some(isKg));
   const title=kind==='front'?`ใบนับหน้าบ้าน · ${DEPT[st]}`:`ใบนับ ${LOC[kind]}`;
   openM(`<div class="row"><h2 style="flex:5">✍️ ${title}</h2><button class="btn sec" style="flex:0" onclick="closeM()">✕</button></div>
   <div class="row"><input id="cnDate" type="date" value="${new Date(Date.now()+1*3600e3).toISOString().slice(0,10)}"><label style="flex:0;white-space:nowrap;font-size:13px"><input id="cnZero" type="checkbox" style="width:auto" ${two?'checked':''}> ช่องว่าง = 0</label></div>
-  <table>${groups.map(([c,a])=>`<tr><th colspan=${two?4:3} style="position:static;background:#f3efe6">${esc(c)}</th></tr>`+a.map(b=>`<tr><td style="width:28px" class="mute">${b.no}</td><td>${esc(nm(b.name))}<div class="mute">${esc(b.unit)}${kind!=='front'?` · ระบบ ${b.open_date?f2(b.qty):'?'}`:''}</div></td><td class="n"><input class="qty cnQ" data-code="${b.code}" type="number" inputmode="decimal" step="any" min="0"></td>${two?`<td class="n"><input class="qty cnP" data-code="${b.code}" data-u="${esc((b.unit||'').toLowerCase())}" type="number" inputmode="decimal" step="any" min="0" placeholder="เศษ g"></td>`:''}</tr>`).join('')).join('')}</table>
+  <table>${groups.map(([c,a])=>`<tr><th colspan=${two?4:3} style="position:static;background:#f3efe6">${esc(c)}</th></tr>`+a.map(b=>`<tr><td style="width:28px" class="mute">${b.no}</td><td>${esc(nm(b.name))}<div class="mute">${esc(b.unit)}${kind!=='front'?` · ระบบ ${b.open_date?f2(b.qty):'?'}`:''}</div></td><td class="n"><input class="qty cnQ" data-code="${b.code}" type="number" inputmode="decimal" step="any" min="0"></td>${two?(isKg(b)?`<td class="n"><input class="qty cnP" data-code="${b.code}" data-u="kg" type="number" inputmode="decimal" step="any" min="0" placeholder="เศษ g"></td>`:'<td class="n mute">—</td>'):''}</tr>`).join('')).join('')}</table>
   <div style="position:sticky;bottom:-16px;background:#fff;padding:10px 0;border-top:1px solid var(--line)"><button class="btn" onclick="cntSave('${kind}','${st||''}')">บันทึกใบนับ</button></div>`);
   document.querySelectorAll('#modal .cnQ,#modal .cnP').forEach((el,i,all)=>el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();all[i+1]?.focus()}}))}
 async function cntSave(kind,st){const zero=$('cnZero').checked;const rows=[];
@@ -434,9 +435,9 @@ function formRows(type,key){const rows=type==='front'?FI.filter(x=>x.station===k
 function printForm(type,key){
   const rows=formRows(type,key).flatMap(([c,a])=>a);
   const title=type==='front'?`ใบนับหน้าบ้าน · ${DEPT[key]} (นับทุกคืน)`:type==='req'?`ใบเบิก สโตร์หลังบ้าน · ฝ่าย${DEPT[key]}`:`ใบนับ ${LOC[key]}`;
-  const fid=(type==='req'?'REQ-':type==='front'?'FRT-':'CNT-')+key.toUpperCase();const two=type==='front';
+  const fid=(type==='req'?'REQ-':type==='front'?'FRT-':'CNT-')+key.toUpperCase();const two=type==='front'&&rows.some(isKg);
   let n=0;const g={};rows.forEach(b=>(g[b.category||'อื่นๆ']=g[b.category||'อื่นๆ']||[]).push(b));
-  const body=Object.entries(g).map(([c,a])=>`<tr class="cat"><td colspan=${two?6:5}>${esc(c)}</td></tr>`+a.map(b=>`<tr><td class="no">${++n}</td><td class="cc">${b.code}</td><td>${esc(nm(b.name))}</td><td class="u">${esc(b.unit)}</td><td class="box"></td>${two?'<td class="box2"></td>':''}</tr>`).join('')).join('');
+  const body=Object.entries(g).map(([c,a])=>`<tr class="cat"><td colspan=${two?6:5}>${esc(c)}</td></tr>`+a.map(b=>`<tr><td class="no">${++n}</td><td class="cc">${b.code}</td><td>${esc(nm(b.name))}</td><td class="u">${esc(b.unit)}</td><td class="box"></td>${two?(isKg(b)?'<td class="box2"></td>':'<td class="box2" style="background:#e9e9e9"></td>'):''}</tr>`).join('')).join('');
   const extra=Array.from({length:6},()=>`<tr><td class="no">${++n}</td><td class="cc"></td><td style="height:30px"></td><td class="u"></td><td class="box"></td>${two?'<td class="box2"></td>':''}</tr>`).join('');
   const w=window.open('','_blank');w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet"><style>
   @page{size:A4;margin:10mm}body{font-family:Sarabun,sans-serif;font-size:12px;margin:0}
