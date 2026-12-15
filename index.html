@@ -43,6 +43,7 @@ tr.click{cursor:pointer}tr.click:hover{background:#faf8f3}
 .bigq{width:100%;margin-top:10px;padding:12px 14px;font-size:16px;border:1px solid var(--line);border-radius:11px;font-family:inherit}
 .hscroll{flex-wrap:nowrap;overflow-x:auto;margin-top:10px;padding-bottom:4px;-webkit-overflow-scrolling:touch}.hscroll .chip{flex:0 0 auto;white-space:nowrap}.lowchip.on{background:var(--acc);border-color:var(--acc);color:#fff}
 .ghd{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#f3efe6;border-radius:9px;padding:9px 12px;margin:14px 0 2px;font-weight:700;cursor:pointer;user-select:none}.ghd:first-child{margin-top:4px}
+.cnPt{display:flex;align-items:center;gap:6px;justify-content:flex-end;margin:2px 0}.cnPt span{font-size:12px;white-space:nowrap;min-width:64px;text-align:left}.cnPs{font-size:11px;text-align:right}
 .srow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--line)}.srow:last-of-type{border-bottom:0}.sn{flex:1;min-width:0;line-height:1.35}.sn .mute{font-size:12px;margin-top:2px}.sq{white-space:nowrap;text-align:right;font-size:16px}
 .vgrp{margin-top:8px}.vname{font-size:12px;color:#888;font-weight:600;margin:6px 0 2px}.lrow{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px dashed var(--line)}.lrow .n{white-space:nowrap}.card.adm{background:#f6f4ef;border-style:dashed}
 body.nonav main{padding-bottom:16px}
@@ -76,7 +77,7 @@ const SHEETS=[
  {i:'🍸',n:'บาร์',d:'bar',b:[{t:'📝 เขียนใบเบิก',f:"newReq('bar')",k:'bar',r:1},{t:'✍️ กรอกใบนับ',f:"cntForm('bar')",k:'bar'},{t:'🖨 ใบเบิก',f:"printForm('req','bar')"},{t:'🖨 ใบนับสโตร์บาร์',f:"printForm('count','bar')"}]},
  {i:'📦',n:'สโตร์หลังบ้าน',d:'store',b:[{t:'🖨 ใบนับสโตร์',f:"printForm('count','store')"},{t:'✍️ กรอกใบนับ',f:"cntForm('store')",k:'store'}]}];
 const inStore=b=>!(b.auto_to&&!+b.qty);
-const grpKey=b=>b.count_grp||b.category||'อื่นๆ';
+const grpKey=b=>b.count_grp||(b.category?catTH(b.category):'')||'อื่นๆ';
 // หมวดสต็อก (ภาษาไทย เรียงตามประเภทของ) — บาร์ใช้หมวดตามใบนับบาร์ (count_grp)
 const SCAT={'Fish':[10,'🐟 ปลา'],'Shrimp':[11,'🦐 กุ้ง'],'Crab':[12,'🦀 ปู'],'Uni/Shellfish':[13,'🐚 หอย · อูนิ'],'Roe Fish/Shrimp':[14,'ไข่ปลา · ไข่กุ้ง'],'Tako/Squid':[15,'🐙 หมึก'],
  'Beef':[20,'🥩 เนื้อวัว'],'Pork':[21,'🐖 หมู'],'Poultry':[22,'🍗 ไก่'],'Processed Food Meat':[23,'แปรรูป: เบคอน · ปูอัด · ปลาโอ'],'Eggs':[24,'🥚 ไข่'],
@@ -403,11 +404,16 @@ function cntForm(kind,st){const groups=kind==='front'?formRows('front',st):formR
   openM(`<div class="row"><h2 style="flex:5">✍️ ${title}</h2><button class="btn sec" style="flex:0" onclick="closeM()">✕</button></div>
   <div id="cnHave" class="mute" style="font-size:13px;margin:-4px 0 6px"></div>
   <div class="row"><input id="cnDate" type="date" onchange="cntPrefill('${kind}','${st||''}')" value="${new Date(Date.now()+1*3600e3).toISOString().slice(0,10)}"><label style="flex:0;white-space:nowrap;font-size:13px"><input id="cnZero" type="checkbox" style="width:auto" ${two?'checked':''}> ช่องว่าง = 0</label></div>
-  <table>${groups.map(([c,a])=>`<tr><th colspan=${two?4:3} style="position:static;background:#f3efe6">${esc(c)}</th></tr>`+a.map(b=>`<tr><td style="width:28px" class="mute">${b.no}</td><td>${esc(nm(b.name))}<div class="mute">${esc(b.unit)}${kind!=='front'?` · ระบบ ${b.open_date?f2(b.qty):'?'}`:''}</div></td><td class="n"><input class="qty cnQ" data-code="${b.code}" data-sys="${kind!=='front'&&b.open_date?(+b.qty||0):''}" oninput="cntChk(this)" type="number" inputmode="decimal" step="any" min="0"></td>${two?(isKg(b)?`<td class="n"><input class="qty cnP" data-code="${b.code}" data-u="kg" type="number" inputmode="decimal" step="any" min="0" placeholder="เศษ g"></td>`:'<td class="n mute">—</td>'):''}</tr>`).join('')).join('')}</table>
+  <table>${groups.map(([c,a])=>`<tr><th colspan=${two?4:3} style="position:static;background:#f3efe6">${esc(c)}</th></tr>`+a.map(b=>`<tr><td style="width:28px" class="mute">${b.no}</td><td>${esc(nm(b.name))}<div class="mute">${esc(b.unit)}${kind!=='front'?` · ระบบ ${b.open_date?f2(b.qty):'?'}`:''}</div></td><td class="n">${b.parts?`<input type="hidden" class="cnQ" data-code="${b.code}" data-sys="">${b.parts.map(p=>`<div class="cnPt"><input class="qty cnX" data-code="${b.code}" data-f="${p.f}" oninput="cntParts('${b.code}')" type="number" inputmode="decimal" step="any" min="0"><span>${esc(p.u)}</span></div>`).join('')}<div class="cnPs mute" data-code="${b.code}"></div>`:`<input class="qty cnQ" data-code="${b.code}" data-sys="${kind!=='front'&&b.open_date?(+b.qty||0):''}" oninput="cntChk(this)" type="number" inputmode="decimal" step="any" min="0">`}</td>${two?(isKg(b)?`<td class="n"><input class="qty cnP" data-code="${b.code}" data-u="kg" type="number" inputmode="decimal" step="any" min="0" placeholder="เศษ g"></td>`:'<td class="n mute">—</td>'):''}</tr>`).join('')).join('')}</table>
   <div style="position:sticky;bottom:-16px;background:#fff;padding:10px 0;border-top:1px solid var(--line)"><button class="btn" onclick="cntSave('${kind}','${st||''}')">บันทึกใบนับ</button></div>`);
-  document.querySelectorAll('#modal .cnQ,#modal .cnP').forEach((el,i,all)=>el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();all[i+1]?.focus()}}));cntPrefill(kind,st)}
+  document.querySelectorAll('#modal .cnQ:not([type=hidden]),#modal .cnX,#modal .cnP').forEach((el,i,all)=>el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();all[i+1]?.focus()}}));cntPrefill(kind,st)}
 // numbers already saved for this sheet/date are shown in the boxes; saving sends only new or changed rows (front saves merge, never wipe the sheet)
 let CNS={};
+// หลายช่องในบรรทัดเดียว (st_front_items.parts): ยอด = Σ ช่อง×f เป็นหน่วยสต๊อก
+function cntParts(code){const xs=[...document.querySelectorAll(`#modal .cnX[data-code="${code}"]`)];const h=document.querySelector(`#modal .cnQ[data-code="${code}"]`);const ps=document.querySelector(`#modal .cnPs[data-code="${code}"]`);
+  const any=xs.some(x=>x.value!=='');const sum=xs.reduce((a,x)=>a+(+x.value||0)*(+x.dataset.f),0);const o=CNS[code];
+  h.value=any?String(Math.round(sum*10000)/10000):(o?o.qty:'');
+  if(ps)ps.textContent=any?`รวม ${f2(sum)}`:(o?`บันทึกไว้แล้ว ${f2(o.qty)} — กรอกใหม่ทุกช่องถ้าจะแก้`:'')}
 // live check while typing (store/bar): red = far above the system (missing decimal / wrong unit), amber = more than the system with no receipt
 function cntChk(el){const sys=el.dataset.sys;let h=el.parentElement.querySelector('.cnW');if(sys===''||el.value===''){el.style.background=CNS[el.dataset.code]?'#eef6ea':'';if(h)h.remove();return}
   const v=+el.value,s=+sys;let msg='',bg='';
@@ -416,9 +422,9 @@ function cntChk(el){const sys=el.dataset.sys;let h=el.parentElement.querySelecto
   el.style.background=bg||(CNS[el.dataset.code]?'#eef6ea':'');
   if(!msg){if(h)h.remove();return}
   if(!h){h=document.createElement('div');h.className='cnW';h.style.cssText='font-size:11px;line-height:1.2;color:#b42318;max-width:140px';el.after(h)}h.textContent=msg}
-async function cntPrefill(kind,st){CNS={};const box=$('cnHave');document.querySelectorAll('#modal .cnQ,#modal .cnP').forEach(el=>{el.value='';el.style.background=''});if(box)box.textContent='';
+async function cntPrefill(kind,st){CNS={};const box=$('cnHave');document.querySelectorAll('#modal .cnQ,#modal .cnP,#modal .cnX').forEach(el=>{el.value='';el.style.background=''});document.querySelectorAll('#modal .cnPs').forEach(el=>el.textContent='');if(box)box.textContent='';
   let L=[];try{L=await rpc('st_count_get',{p_kind:kind,p_date:$('cnDate').value,p_station:st||null})||[]}catch(e){return}
-  let n=0;L.forEach(r=>{const q=document.querySelector(`#modal .cnQ[data-code="${r.code}"]`);if(!q)return;CNS[r.code]={qty:+r.qty,partial:+(r.partial||0)};q.value=+r.qty;q.style.background='#eef6ea';
+  let n=0;L.forEach(r=>{const q=document.querySelector(`#modal .cnQ[data-code="${r.code}"]`);if(!q)return;CNS[r.code]={qty:+r.qty,partial:+(r.partial||0)};q.value=+r.qty;q.style.background='#eef6ea';if(q.type==='hidden')cntParts(r.code);
     const p=document.querySelector(`#modal .cnP[data-code="${r.code}"]`);if(p&&+r.partial){p.value=Math.round(r.partial*1000);p.style.background='#eef6ea'}n++});
   if(box&&n){const w=L.map(r=>r.by).filter((v,i,a)=>v&&a.indexOf(v)===i).join(', ');box.innerHTML=`🟩 วันนี้บันทึกไว้แล้ว <b>${n}</b> รายการ${w?' โดย '+esc(w):''} — กรอกต่อ/แก้เฉพาะช่องได้เลย ของเดิมไม่หาย`}}
 async function cntSave(kind,st){const zero=$('cnZero').checked;const rows=[];
@@ -495,14 +501,14 @@ async function prepView(){openM('<p class="mute">กำลังโหลด…<
    <td class="n">${x.status==='draft'?'<span class="warn">รอ ok</span>':''}${S.role==='admin'?`<button class="btn sec" style="padding:4px 8px" onclick="prepCancel(${x.id})">ลบ</button>`:''}</td></tr>`).join('')||'<tr><td class="mute">ยังไม่มี</td></tr>'}</table>`}
 async function prepCancel(id){if(!confirm('ลบบันทึกแปรรูปนี้ และคืนยอดหน้าบ้าน?'))return;try{await rpc('st_prep_cancel',{p_id:id});toast('ลบแล้ว');await load();prepView()}catch(e){toast(e.message)}}
 // ---------- PRINT FORMS
-function formRows(type,key){const rows=type==='front'?FI.filter(x=>x.station===key).map(x=>{const b=S.bal.find(y=>y.code===x.item_code);return b&&{...b,unit:x.count_unit||b.unit,stock_unit:b.unit}}).filter(Boolean):type==='req'?deptList(key):S.bal.filter(b=>b.location===key&&inStore(b)&&(+b.qty!==0||b.last_gr||b.count_grp)).sort((a,b)=>(a.count_gsort??999)-(b.count_gsort??999)||(a.count_grp?(a.count_sort??999)-(b.count_sort??999):0)||(a.category||'').localeCompare(b.category||'')||a.code.localeCompare(b.code));
+function formRows(type,key){const rows=type==='front'?FI.filter(x=>x.station===key).map(x=>{const b=S.bal.find(y=>y.code===x.item_code);return b&&{...b,unit:x.count_unit||b.unit,stock_unit:b.unit,parts:x.parts||null}}).filter(Boolean):type==='req'?deptList(key):S.bal.filter(b=>b.location===key&&inStore(b)&&(+b.qty!==0||b.last_gr||b.count_grp)).sort((a,b)=>(a.count_gsort??999)-(b.count_gsort??999)||(a.count_grp?(a.count_sort??999)-(b.count_sort??999):0)||(a.category||'').localeCompare(b.category||'')||a.code.localeCompare(b.code));
   const g={};rows.forEach(b=>{const k=grpKey(b);(g[k]=g[k]||[]).push(b)});let n=0;return Object.entries(g).map(([c,a])=>[c,a.map(b=>({...b,no:++n}))])}
 function printForm(type,key){
   const rows=formRows(type,key).flatMap(([c,a])=>a);
   const title=type==='front'?`ใบนับหน้าบ้าน · ${DEPT[key]} (นับทุกคืน)`:type==='req'?`ใบเบิก สโตร์หลังบ้าน · ฝ่าย${DEPT[key]}`:`ใบนับ ${LOC[key]}`;
   const fid=(type==='req'?'REQ-':type==='front'?'FRT-':'CNT-')+key.toUpperCase();const two=type==='front'&&rows.some(isKg);
   let n=0;const g={};rows.forEach(b=>{const k=grpKey(b);(g[k]=g[k]||[]).push(b)});
-  const body=Object.entries(g).map(([c,a])=>`<tr class="cat"><td colspan=${two?6:5}>${esc(c)}</td></tr>`+a.map(b=>`<tr><td class="no">${++n}</td><td class="cc">${b.code}</td><td>${esc(nm(b.name))}</td><td class="u">${esc(b.unit)}</td><td class="box"></td>${two?(isKg(b)?'<td class="box2"></td>':'<td class="box2" style="background:#e9e9e9"></td>'):''}</tr>`).join('')).join('');
+  const body=Object.entries(g).map(([c,a])=>`<tr class="cat"><td colspan=${two?6:5}>${esc(c)}</td></tr>`+a.map(b=>`<tr><td class="no">${++n}</td><td class="cc">${b.code}</td><td>${esc(nm(b.name))}</td><td class="u">${esc(b.unit)}</td><td class="box">${b.parts?b.parts.map(p=>`<div class="pt">${esc(p.u)}</div>`).join(''):''}</td>${two?(isKg(b)?'<td class="box2"></td>':'<td class="box2" style="background:#e9e9e9"></td>'):''}</tr>`).join('')).join('');
   const extra=Array.from({length:6},()=>`<tr><td class="no">${++n}</td><td class="cc"></td><td style="height:30px"></td><td class="u"></td><td class="box"></td>${two?'<td class="box2"></td>':''}</tr>`).join('');
   const w=window.open('','_blank');w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet"><style>
   @page{size:A4;margin:10mm}body{font-family:Sarabun,sans-serif;font-size:12px;margin:0}
@@ -511,7 +517,7 @@ function printForm(type,key){
   .meta{font-size:14px;margin:6px 0 8px}.meta span{display:inline-block;border-bottom:1px solid #000;min-width:140px}
   table{width:100%;border-collapse:collapse}td{border:1px solid #000;padding:3px 5px}tr{page-break-inside:avoid}
   .cat td{background:#ddd;font-weight:700}.no{width:28px;text-align:center;font-weight:700}.u{width:52px;text-align:center}
-  .box{width:90px}.box2{width:80px}.cc{width:92px;font:700 12px monospace;letter-spacing:.5px;text-align:center}.ft{margin-top:10px;font-size:13px}
+  .box{width:90px}.pt{font-size:10px;border-bottom:1px dotted #000;padding-top:9px;text-align:right}.box2{width:80px}.cc{width:92px;font:700 12px monospace;letter-spacing:.5px;text-align:center}.ft{margin-top:10px;font-size:13px}
   </style></head><body><div class="hd"><h1>${title}</h1><div class="fid">${fid}</div></div>
   <div class="meta">วันที่ <span></span> &nbsp; ${type==='req'?'ผู้เบิก':'ผู้นับ'} <span></span></div>
   <table><tr style="font-weight:700"><td class="no">#</td><td class="cc">รหัส</td><td>รายการ</td><td class="u">หน่วย</td><td class="box">${type==='req'?'จำนวนเบิก':two?'เต็ม (หน่วย)':'จำนวนนับ'}</td>${two?'<td class="box2">เศษ (กรัม)</td>':''}</tr>${body}<tr class="cat"><td colspan=${two?6:5}>นอกรายการ (เขียนชื่อ)</td></tr>${extra}</table>
