@@ -45,7 +45,7 @@ Deno.serve(async (req) => {
     const msg = L.join("\n");
     if (b.send_to === "none") return json({ sent: 0, preview: msg });
 
-    const targets: string[] = b.send_to ? [b.send_to] : (await sb(`st_groups?select=group_id&count_alert=eq.true&role=in.(internal,summary)&left_at=is.null`)).map((g: any) => g.group_id);
+    const targets: string[] = b.send_to ? [b.send_to] : (await sb(`st_groups?select=group_id&count_alert=eq.true&role=in.(internal,summary)&left_at=is.null&or=(count_locs.is.null,count_locs.cs.${encodeURIComponent(`{"${loc === "front" ? `front:${st}` : loc}"}`)})`)).map((g: any) => g.group_id);
     for (const t of targets) {
       const r = await fetch("https://api.line.me/v2/bot/message/push", { method: "POST", headers: { Authorization: `Bearer ${S.LINE_CHANNEL_ACCESS_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ to: t, messages: [{ type: "text", text: msg.slice(0, 4900) }] }) });
       if (!r.ok) throw new Error("LINE push " + r.status + " " + (await r.text()));
