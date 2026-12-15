@@ -75,6 +75,7 @@ const SHEETS=[
  {i:'🛎️',n:'บริการ',d:'service',b:[{t:'📝 เขียนใบเบิก',f:"newReq('service')",k:'service',r:1},{t:'✍️ กรอกใบนับ',f:"cntForm('front','service')",k:'service'},{t:'🖨 ใบเบิก',f:"printForm('req','service')"},{t:'🖨 ใบนับ',f:"printForm('front','service')"}]},
  {i:'🍸',n:'บาร์',d:'bar',b:[{t:'📝 เขียนใบเบิก',f:"newReq('bar')",k:'bar',r:1},{t:'✍️ กรอกใบนับ',f:"cntForm('bar')",k:'bar'},{t:'🖨 ใบเบิก',f:"printForm('req','bar')"},{t:'🖨 ใบนับสโตร์บาร์',f:"printForm('count','bar')"}]},
  {i:'📦',n:'สโตร์หลังบ้าน',d:'store',b:[{t:'🖨 ใบนับสโตร์',f:"printForm('count','store')"},{t:'✍️ กรอกใบนับ',f:"cntForm('store')",k:'store'}]}];
+const inStore=b=>!(b.auto_to&&!+b.qty);
 const grpKey=b=>b.count_grp||b.category||'อื่นๆ';
 // หมวดสต็อก (ภาษาไทย เรียงตามประเภทของ) — บาร์ใช้หมวดตามใบนับบาร์ (count_grp)
 const SCAT={'Fish':[10,'🐟 ปลา'],'Shrimp':[11,'🦐 กุ้ง'],'Crab':[12,'🦀 ปู'],'Uni/Shellfish':[13,'🐚 หอย · อูนิ'],'Roe Fish/Shrimp':[14,'ไข่ปลา · ไข่กุ้ง'],'Tako/Squid':[15,'🐙 หมึก'],
@@ -257,7 +258,7 @@ function drawRecon(){const D=S.rc.data;if(!D)return;const R=D.rows||[];const sum
 // ---------- STOCK
 function rStock(){
   const locs=Object.entries(LOC);
-  const base=S.bal.filter(b=>b.location===S.loc);
+  const base=S.bal.filter(b=>b.location===S.loc&&inStore(b));
   const cg=new Map();base.forEach(b=>{const c=catG(b,S.loc);if(!cg.has(c.k))cg.set(c.k,c.o)});const cats=[...cg.entries()].sort((a,b)=>a[1]-b[1]).map(x=>x[0]);
   const isLow=b=>!b.auto_to&&b.open_date&&b.par_min!=null&&+b.par_min>0&&+b.qty<=+b.par_min;
   const nLow=base.filter(isLow).length;
@@ -279,7 +280,7 @@ function rStockT(){
     ${grpList(fr.map(x=>({...x,category:S.bal.find(y=>y.code===x.item_code)?.category})),'front',x=>`<div class="srow click" onclick="item('${x.item_code}')"><div class="sn">${esc(nm(x.name))}<div class="mute">${x.count_date?`นับ ${thd(x.count_date)}: ${f2(x.count_qty)} ${esc(x.count_unit||x.unit)}`:'ยังไม่เคยนับ'}${+x.inflow?` · เบิกเข้ามา ${f2(x.inflow)}`:''}</div></div>
       <div class="sq">${x.est_qty!=null?`<b>${f2(x.est_qty)}</b>`:'<span class="mute">—</span>'}<span class="mute"> ${esc(x.unit)}</span></div></div>`)||'<p class="mute">ไม่พบรายการ</p>'}`;return}
   const isLow=b=>!b.auto_to&&b.open_date&&b.par_min!=null&&+b.par_min>0&&+b.qty<=+b.par_min;
-  let rows=S.bal.filter(b=>b.location===S.loc&&(!S.cat||catG(b,S.loc).k===S.cat));
+  let rows=S.bal.filter(b=>b.location===S.loc&&inStore(b)&&(!S.cat||catG(b,S.loc).k===S.cat));
   if(q)rows=rows.filter(b=>(b.name+b.code).toLowerCase().includes(q));
   if(S.low)rows=rows.filter(isLow).sort((a,b)=>a.qty/a.par_min-b.qty/b.par_min);
   const tot=rows.reduce((a,b)=>a+(b.open_date?+b.value||0:0),0);
@@ -494,7 +495,7 @@ async function prepView(){openM('<p class="mute">กำลังโหลด…<
    <td class="n">${x.status==='draft'?'<span class="warn">รอ ok</span>':''}${S.role==='admin'?`<button class="btn sec" style="padding:4px 8px" onclick="prepCancel(${x.id})">ลบ</button>`:''}</td></tr>`).join('')||'<tr><td class="mute">ยังไม่มี</td></tr>'}</table>`}
 async function prepCancel(id){if(!confirm('ลบบันทึกแปรรูปนี้ และคืนยอดหน้าบ้าน?'))return;try{await rpc('st_prep_cancel',{p_id:id});toast('ลบแล้ว');await load();prepView()}catch(e){toast(e.message)}}
 // ---------- PRINT FORMS
-function formRows(type,key){const rows=type==='front'?FI.filter(x=>x.station===key).map(x=>{const b=S.bal.find(y=>y.code===x.item_code);return b&&{...b,unit:x.count_unit||b.unit,stock_unit:b.unit}}).filter(Boolean):type==='req'?deptList(key):S.bal.filter(b=>b.location===key&&(+b.qty!==0||b.last_gr||b.count_grp)).sort((a,b)=>(a.count_gsort??999)-(b.count_gsort??999)||(a.count_grp?(a.count_sort??999)-(b.count_sort??999):0)||(a.category||'').localeCompare(b.category||'')||a.code.localeCompare(b.code));
+function formRows(type,key){const rows=type==='front'?FI.filter(x=>x.station===key).map(x=>{const b=S.bal.find(y=>y.code===x.item_code);return b&&{...b,unit:x.count_unit||b.unit,stock_unit:b.unit}}).filter(Boolean):type==='req'?deptList(key):S.bal.filter(b=>b.location===key&&inStore(b)&&(+b.qty!==0||b.last_gr||b.count_grp)).sort((a,b)=>(a.count_gsort??999)-(b.count_gsort??999)||(a.count_grp?(a.count_sort??999)-(b.count_sort??999):0)||(a.category||'').localeCompare(b.category||'')||a.code.localeCompare(b.code));
   const g={};rows.forEach(b=>{const k=grpKey(b);(g[k]=g[k]||[]).push(b)});let n=0;return Object.entries(g).map(([c,a])=>[c,a.map(b=>({...b,no:++n}))])}
 function printForm(type,key){
   const rows=formRows(type,key).flatMap(([c,a])=>a);
