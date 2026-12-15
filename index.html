@@ -57,6 +57,7 @@ body.nonav main{padding-bottom:16px}
   <section id="p-req" class="hide"></section>
   <section id="p-import" class="hide"></section>
   <section id="p-recon" class="hide"></section>
+  <section id="p-units" class="hide"></section>
 </main>
 <nav>
   <button data-p="home" class="on"><b>📊</b>ภาพรวม</button>
@@ -110,17 +111,17 @@ async function load(){if(!S.me){S.bal=[];S.gr=[];DI=[];FI=[];return}
   NMDUP=null;[S.bal,S.gr,DI,FI,FS]=await Promise.all(['balance','gr','dept_items','front_items','front_stock'].map(w=>rpc('st_data',{p_what:w})));
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{S.page=b.dataset.p;document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));render()});
-const PAGES={home:()=>canDash(),stock:()=>canStock(),req:()=>canReq()||canIssue(),import:()=>canRecv(),recon:()=>canDash()};
+const PAGES={home:()=>canDash(),stock:()=>canStock(),req:()=>canReq()||canIssue(),import:()=>canRecv(),recon:()=>canDash(),units:()=>canRecv()};
 function render(){document.querySelectorAll('nav button').forEach(b=>b.style.display=S.me&&PAGES[b.dataset.p]()?'':'none');
-  if(!S.me||!Object.values(PAGES).some(f=>f())){['home','stock','req','import','recon'].forEach(p=>$('p-'+p).classList.add('hide'));$('p-home').classList.remove('hide');$('p-home').innerHTML=S.me?'<div class="card"><h2>ยังไม่มีสิทธิ์</h2><p>ติดต่อผู้ดูแลให้มอบสิทธิ์ก่อนครับ</p></div>':'<div class="card"><h2>Shiniji Store</h2><p>เข้าสู่ระบบด้วยรหัสพนักงาน + PIN ลงเวลา</p><button class="btn" onclick="askPin()">เข้าสู่ระบบ</button></div>';return}
+  if(!S.me||!Object.values(PAGES).some(f=>f())){['home','stock','req','import','recon','units'].forEach(p=>$('p-'+p).classList.add('hide'));$('p-home').classList.remove('hide');$('p-home').innerHTML=S.me?'<div class="card"><h2>ยังไม่มีสิทธิ์</h2><p>ติดต่อผู้ดูแลให้มอบสิทธิ์ก่อนครับ</p></div>':'<div class="card"><h2>Shiniji Store</h2><p>เข้าสู่ระบบด้วยรหัสพนักงาน + PIN ลงเวลา</p><button class="btn" onclick="askPin()">เข้าสู่ระบบ</button></div>';return}
   if(!PAGES[S.page]()){S.page=Object.keys(PAGES).find(k=>PAGES[k]())}
-  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x.dataset.p===(S.page==='recon'?'home':S.page)));
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x.dataset.p===(S.page==='recon'||S.page==='units'?'home':S.page)));
   const nv=[...document.querySelectorAll('nav button')].filter(b=>PAGES[b.dataset.p]()).length;document.querySelector('nav').style.display=nv>1?'':'none';document.body.classList.toggle('nonav',nv<=1);
-  ['home','stock','req','import','recon'].forEach(p=>$('p-'+p).classList.toggle('hide',p!==S.page));({home:rHome,stock:rStock,req:rReq,import:rImport,recon:rRecon})[S.page]()}
+  ['home','stock','req','import','recon','units'].forEach(p=>$('p-'+p).classList.toggle('hide',p!==S.page));({home:rHome,stock:rStock,req:rReq,import:rImport,recon:rRecon,units:rUnits})[S.page]()}
 function go(p){S.page=p;render();scrollTo(0,0);reqWake()}
 
 // ---------- HOME
-function rHome(){
+function rHome(){setTimeout(unitCardFill,0);
   const m=s=>s.slice(0,7), cm=new Date().toISOString().slice(0,7), adm=S.role==='admin';
   const months=[...new Set(S.gr.map(g=>m(g.doc_date)))].sort().reverse();
   const cur=months[0]||cm;
@@ -133,7 +134,7 @@ function rHome(){
   const vend={};S.gr.filter(g=>m(g.doc_date)===cur).forEach(g=>vend[g.vendor]=(vend[g.vendor]||0)+(+g.amount||0));
   const tv=Object.entries(vend).sort((a,b)=>b[1]-a[1]).slice(0,6),mx=tv[0]?.[1]||1;
   const recent=new Date(Date.now()-30*864e5).toISOString().slice(0,10);
-  const unitBad=S.gr.filter(g=>g.flag&&g.doc_date>=recent).length;
+  const unitBad=0;
   // group the most urgent by supplier
   const top=low.slice(0,12), byV={};top.forEach(b=>{const v=vsh(b.last_vendor||'ไม่ทราบซัพ');(byV[v]=byV[v]||[]).push(b)});
   const mrow=months.slice(0,4).map(mm=>`<tr><td>${thm(mm)}</td>${['store','bar','front'].map(l=>`<td class="n">${f0(sum(S.gr.filter(g=>m(g.doc_date)===mm&&g.location===l)))}</td>`).join('')}<td class="n"><b>${f0(sum(S.gr.filter(g=>m(g.doc_date)===mm)))}</b></td></tr>`).join('');
@@ -144,6 +145,7 @@ function rHome(){
    <div class="card kpi"><div class="l">ซื้อเดือน ${thm(cur)}</div><div class="v">฿${f0(sum(S.gr.filter(g=>m(g.doc_date)===cur)))}</div></div>
    <div class="card kpi click" onclick="goLow()"><div class="l">ต่ำกว่า Par</div><div class="v ${low.length?'low':''}">${low.length} <span style="font-size:14px">ตัว</span></div><div class="s">${urgent?`<span class="low">ด่วน ${urgent} ตัว</span> · `:''}แตะเพื่อดู ›</div></div>
   </div>
+  <div id="unitCard"></div>
   <div class="card click" onclick="go('recon')"><div class="row"><h2>🔁 ชนยอดขาย × บอม</h2><span class="mute" style="flex:0">›</span></div><p class="mute" style="margin:0">อัปยอดขาย POS → เทียบของที่ควรใช้ตามสูตร กับของที่เบิก/ใช้จริง</p></div>
   ${adm&&(noOpen||unitBad)?`<div class="card adm"><b>🔧 สำหรับแอดมิน</b><div class="mute">${noOpen?`ยังไม่มียอดตั้งต้น ${noOpen} รายการ`:''}${noOpen&&unitBad?' · ':''}${unitBad?`ใบรับหน่วยไม่ตรง ${unitBad} บรรทัด (30 วัน)`:''}</div></div>`:''}
   ${low.length?`<div class="card"><div class="row"><h2>🛒 ต้องสั่ง</h2><button class="btn sec" style="flex:0;white-space:nowrap" onclick="goLow()">ดูทั้งหมด ${low.length} ›</button></div>
@@ -158,6 +160,27 @@ function goLow(){S.loc='store';S.cat='';S.q='';S.low=true;go('stock')}
 const ymd=d=>{const t=new Date(d.getTime()+7*3600e3);return t.toISOString().slice(0,10)};
 const dAdd=(s,n)=>{const d=new Date(s+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
 const thd2=s=>{const [y,m,d]=s.split('-');return `${+d}/${+m}`};
+let UR=null;
+async function unitCardFill(){const el=$('unitCard');if(!el||!canRecv())return;try{UR=await rpc('st_unit_review',{})}catch(e){return}
+ if(!UR||!UR.length){el.innerHTML='';return}const held=UR.reduce((a,x)=>a+(+x.held||0),0);
+ el.innerHTML=`<div class="card click" onclick="go('units')" style="border:2px solid ${held?'#c0392b':'#d9a400'}"><div class="row"><h2>⚖️ ใบรับหน่วยไม่ตรง ${UR.length} ตัว</h2><span class="mute" style="flex:0">›</span></div><p class="mute" style="margin:0">${held?`<b style="color:#c0392b">พักไว้ ${held} ใบ ยังไม่เข้าสต๊อก</b> · `:''}ใบรับลงคนละหน่วยกับสต๊อก ใส่ว่า 1 หน่วยในใบรับ = กี่หน่วยสต๊อก ระบบแปลงให้และจำไว้ใช้ครั้งต่อไป</p></div>`}
+async function rUnits(){const el=$('p-units');
+ if(!canRecv()){el.innerHTML='<div class="card"><p>หน้านี้สำหรับผู้ลงใบรับ</p></div>';return}
+ el.innerHTML='<div class="card"><p class="mute">กำลังโหลด…</p></div>';
+ try{UR=await rpc('st_unit_review',{})}catch(e){el.innerHTML=`<div class="card"><p>${esc(e.message)}</p></div>`;return}
+ const fp=n=>n==null?'—':'฿'+Number(n).toLocaleString('th-TH',{maximumFractionDigits:2});
+ el.innerHTML=`<div class="card"><div class="row"><h2>⚖️ ใบรับหน่วยไม่ตรง</h2><button class="btn sec" style="flex:0;white-space:nowrap" onclick="go('home')">← กลับ</button></div>
+  <p class="mute" style="margin:4px 0 0">ใบรับลงหน่วยไม่ตรงกับหน่วยที่สต๊อกนับ เช่น ไข่ลงเป็นฟองแต่สต๊อกนับเป็นแผง · ใบรับที่ราคาเท่าราคาต่อหน่วยสต๊อกอยู่แล้ว ระบบแปลงเองไม่ต้องทำอะไร · ตัวที่ขึ้นตรงนี้คือตัวที่ระบบเดาไม่ได้ · <b>พักไว้</b> = ยังไม่บวกเข้าสต๊อกจนกว่าจะใส่ตัวเลข</p></div>
+  ${UR.length?UR.map((x,i)=>`<div class="card" id="ur${i}">
+   <div class="row" style="align-items:flex-start"><div><b>${esc(x.name)}</b><div class="mute">${esc(x.code)} · ใบรับลงเป็น <b>${esc(x.gu)}</b> · สต๊อกนับเป็น <b>${esc(x.su)}</b>${x.ref_price?` · ราคาต่อ ${esc(x.su)} ล่าสุด ${fp(x.ref_price)}`:''}</div></div>${+x.held?`<span style="flex:0;white-space:nowrap;color:#c0392b;font-weight:700">พักไว้ ${x.held} ใบ</span>`:''}</div>
+   <div class="mute" style="margin:6px 0">${(x.rows||[]).slice(0,4).map(r=>`${thd(r.date)} · ${esc(r.ref)} · ${+r.qty} ${esc(x.gu)} × ${fp(r.price)} · ${esc((r.vendor||'').replace(/บริษัท|จำกัด|\(มหาชน\)/g,'').trim())}`).join('<br>')}${x.rows.length>4?`<br>…อีก ${x.rows.length-4} ใบ`:''}</div>
+   <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:0;white-space:nowrap">1 ${esc(x.gu)} =</span><input class="ufac" data-i="${i}" inputmode="decimal" style="max-width:120px;font-size:16px" placeholder="เช่น 1" value="${x.factor??''}"><span style="flex:0;white-space:nowrap">${esc(x.su)}</span><button class="btn" style="flex:0;white-space:nowrap" onclick="unitSave(${i},this)">บันทึก</button></div>
+   <div class="mute upv" id="upv${i}"></div></div>`).join(''):'<div class="card"><p>ไม่มีใบรับหน่วยไม่ตรง 👍</p></div>'}`;
+ el.querySelectorAll('.ufac').forEach(inp=>{const f=()=>{const x=UR[+inp.dataset.i];const v=parseFloat(inp.value);const r=(x.rows||[])[0];$('upv'+inp.dataset.i).textContent=v>0&&r?`ใบล่าสุด ${+r.qty} ${x.gu} → ${Math.round(r.qty*v*1000)/1000} ${x.su} ราคา ${fp(r.price/v)}/${x.su}`:''};inp.addEventListener('input',f);f()})}
+async function unitSave(i,b){const x=UR[i];const v=parseFloat(document.querySelector(`.ufac[data-i="${i}"]`).value);
+ if(!(v>0)){alert('ใส่ตัวเลขมากกว่า 0');return}
+ if(!confirm(`ยืนยัน: 1 ${x.gu} = ${v} ${x.su}\n${x.name}\nระบบจะแปลงใบรับ ${x.n} ใบ และจำไว้ใช้ครั้งต่อไป`))return;
+ b.disabled=true;try{await rpc('st_unit_resolve',{p_code:x.code,p_unit:x.gu,p_factor:v});await load();rUnits()}catch(e){alert(e.message);b.disabled=false}}
 async function rRecon(){
   const yd=dAdd(ymd(new Date()),-1);S.rc=S.rc||{d1:(yd>='2026-12-15'&&dAdd(yd,-6)<'2026-12-15')?'2026-12-15':dAdd(yd,-6),d2:yd,f:'all',q:''};
   $('p-recon').innerHTML=`<div class="card"><div class="row"><h2>🔁 ชนยอดขาย × บอม</h2><button class="btn sec" style="flex:0;white-space:nowrap" onclick="go('home')">← กลับ</button></div>
