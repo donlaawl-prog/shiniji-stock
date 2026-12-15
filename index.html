@@ -42,6 +42,7 @@ tr.click{cursor:pointer}tr.click:hover{background:#faf8f3}
 .seg{display:flex;background:#efece6;border-radius:11px;padding:3px}.seg button{flex:1;border:0;background:none;padding:9px 4px;border-radius:9px;font:inherit;font-weight:600;color:#666;cursor:pointer}.seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .bigq{width:100%;margin-top:10px;padding:12px 14px;font-size:16px;border:1px solid var(--line);border-radius:11px;font-family:inherit}
 .hscroll{flex-wrap:nowrap;overflow-x:auto;margin-top:10px;padding-bottom:4px;-webkit-overflow-scrolling:touch}.hscroll .chip{flex:0 0 auto;white-space:nowrap}.lowchip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.ghd{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#f3efe6;border-radius:9px;padding:9px 12px;margin:14px 0 2px;font-weight:700;cursor:pointer;user-select:none}.ghd:first-child{margin-top:4px}
 .srow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--line)}.srow:last-of-type{border-bottom:0}.sn{flex:1;min-width:0;line-height:1.35}.sn .mute{font-size:12px;margin-top:2px}.sq{white-space:nowrap;text-align:right;font-size:16px}
 .vgrp{margin-top:8px}.vname{font-size:12px;color:#888;font-weight:600;margin:6px 0 2px}.lrow{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px dashed var(--line)}.lrow .n{white-space:nowrap}.card.adm{background:#f6f4ef;border-style:dashed}
 body.nonav main{padding-bottom:16px}
@@ -75,6 +76,23 @@ const SHEETS=[
  {i:'🍸',n:'บาร์',d:'bar',b:[{t:'📝 เขียนใบเบิก',f:"newReq('bar')",k:'bar',r:1},{t:'✍️ กรอกใบนับ',f:"cntForm('bar')",k:'bar'},{t:'🖨 ใบเบิก',f:"printForm('req','bar')"},{t:'🖨 ใบนับสโตร์บาร์',f:"printForm('count','bar')"}]},
  {i:'📦',n:'สโตร์หลังบ้าน',d:'store',b:[{t:'🖨 ใบนับสโตร์',f:"printForm('count','store')"},{t:'✍️ กรอกใบนับ',f:"cntForm('store')",k:'store'}]}];
 const grpKey=b=>b.count_grp||b.category||'อื่นๆ';
+// หมวดสต็อก (ภาษาไทย เรียงตามประเภทของ) — บาร์ใช้หมวดตามใบนับบาร์ (count_grp)
+const SCAT={'Fish':[10,'🐟 ปลา'],'Shrimp':[11,'🦐 กุ้ง'],'Crab':[12,'🦀 ปู'],'Uni/Shellfish':[13,'🐚 หอย · อูนิ'],'Roe Fish/Shrimp':[14,'ไข่ปลา · ไข่กุ้ง'],'Tako/Squid':[15,'🐙 หมึก'],
+ 'Beef':[20,'🥩 เนื้อวัว'],'Pork':[21,'🐖 หมู'],'Poultry':[22,'🍗 ไก่'],'Processed Food Meat':[23,'แปรรูป: เบคอน · ปูอัด · ปลาโอ'],'Eggs':[24,'🥚 ไข่'],
+ 'Vegetables':[30,'🥬 ผัก · ผลไม้'],'Fruits for Bar':[31,'🍓 ผลไม้บาร์'],'Processed Food Other':[32,'แปรรูป: สาหร่าย · ของดอง · เต้าหู้'],'Cheese/Butter':[35,'🧀 ชีส · เนย'],'Milk and Whipping Cream':[36,'🥛 นม · ครีม'],
+ 'Rice/Flour':[40,'🍚 ข้าว · แป้ง'],'Noodles':[41,'🍜 เส้น'],'Dried Food/Grocery':[42,'ของแห้ง · งา · พริก'],'Wasabi':[43,'วาซาบิ'],'Sauce & Seasonings':[44,'🧂 ซอส · เครื่องปรุง'],'Cooking Oil':[45,'น้ำมัน'],
+ 'Desserts':[50,'🍰 ของหวาน · ไอศกรีม'],'Topping':[51,'ท็อปปิ้ง'],'Syrup':[52,'ไซรัป'],'Juices':[53,'น้ำผลไม้'],'Coffee/Tea':[54,'☕ กาแฟ · ชา'],'Soft Drinks':[55,'น้ำอัดลม · โซดา'],'Ready to Drinks':[56,'เครื่องดื่มพร้อมดื่ม'],
+ 'Draft Beer':[60,'🍺 เบียร์'],'Sake':[61,'🍶 สาเก'],'Whiskey/Brandy':[62,'วิสกี้ · บรั่นดี'],
+ 'Cleaning Supplies Exp.':[70,'🧽 ของทำความสะอาด'],'General Supplies Exp.':[71,'📦 บรรจุภัณฑ์ · ของใช้'],'Gas & Fuel Exp.':[72,'แก๊ส · เชื้อเพลิง'],'Flowers & Decoration Exp.':[73,'ดอกไม้ · ผลไม้ตกแต่ง'],'Cogs_Other':[74,'น้ำแข็ง']};
+function catG(b,loc){if(loc==='bar'&&b.count_grp)return{k:b.count_grp,o:+(b.count_gsort??500)};const c=SCAT[b.category];return c?{k:c[1],o:1000+c[0]}:{k:b.category?'ค่าใช้จ่ายอื่นๆ':'อื่นๆ',o:1090+(b.category?0:5)}}
+function czAll(loc){const ks=[...document.querySelectorAll('#stockT .ghd')].map(e=>e.dataset.k);S.cz=S.cz||{};const shut=!ks.every(k=>S.cz[loc+k]);ks.forEach(k=>S.cz[loc+k]=shut);rStockT()}
+const czBtn=loc=>`<button class="chip" style="padding:2px 10px;font-size:12px" onclick="czAll('${loc}')">▸▾ พับ/กาง ทุกหมวด</button>`;
+const catTH=c=>(SCAT[c]||[0,c||''])[1];
+// list grouped by หมวด: header tap = พับ/กาง (S.cz)
+function grpList(rows,loc,rowFn,valFn){const g=new Map();rows.forEach(b=>{const c=catG(b,loc);if(!g.has(c.k))g.set(c.k,{o:c.o,a:[]});g.get(c.k).a.push(b)});
+  const open=!!(S.q||'').trim();S.cz=S.cz||{};
+  return [...g.entries()].sort((x,y)=>x[1].o-y[1].o||x[0].localeCompare(y[0])).map(([k,{a}])=>{const shut=!open&&S.cz[loc+k];const v=valFn?a.reduce((s,b)=>s+valFn(b),0):null;
+    return `<div class="ghd" onclick="S.cz=S.cz||{};S.cz['${loc}'+this.dataset.k]=!S.cz['${loc}'+this.dataset.k];rStockT()" data-k="${esc(k)}"><span>${shut?'▸':'▾'} ${esc(k)} <span class="mute" style="font-weight:400">· ${a.length}</span></span>${v!=null?`<span class="mute" style="font-weight:400">฿${f0(v)}</span>`:''}</div>${shut?'':a.map(rowFn).join('')}`}).join('')}
 const isKg=b=>['kg','กก','กก.'].includes(String(b.unit||'').trim().toLowerCase());
 function seeDept(d){return canIssue()||S.me?.is_admin||(d!=='store'&&(S.me?.req_depts||[]).includes(d))}
 function canKey(k){return canIssue()||S.me?.is_admin||(k!=='store'&&(S.me?.req_depts||[]).includes(k))}
@@ -240,7 +258,7 @@ function drawRecon(){const D=S.rc.data;if(!D)return;const R=D.rows||[];const sum
 function rStock(){
   const locs=Object.entries(LOC);
   const base=S.bal.filter(b=>b.location===S.loc);
-  const cats=[...new Set(base.map(b=>b.category).filter(Boolean))].sort();
+  const cg=new Map();base.forEach(b=>{const c=catG(b,S.loc);if(!cg.has(c.k))cg.set(c.k,c.o)});const cats=[...cg.entries()].sort((a,b)=>a[1]-b[1]).map(x=>x[0]);
   const isLow=b=>!b.auto_to&&b.open_date&&b.par_min!=null&&+b.par_min>0&&+b.qty<=+b.par_min;
   const nLow=base.filter(isLow).length;
   $('p-stock').innerHTML=`<div class="card noprint stickytop">
@@ -257,18 +275,18 @@ function rStockT(){
   const adm=S.role==='admin', q=(S.q||'').toLowerCase(), lim=S.lim||60;
   const more=n=>n>lim?`<button class="btn sec" style="width:100%;margin-top:10px" onclick="S.lim=(S.lim||60)+100;rStockT()">แสดงเพิ่ม (อีก ${n-lim} รายการ)</button>`:'';
   if(S.loc==='front'){const st=S.st||'hot';let fr=FS.filter(x=>x.station===st);if(q)fr=fr.filter(x=>(x.name+x.item_code).toLowerCase().includes(q));
-    $('stockT').innerHTML=`<p class="mute" style="margin:0 0 6px">${ST[st]} · ${fr.length} รายการ · ยอด = นับล่าสุด + ที่เบิกเข้ามาหลังนับ</p>
-    ${fr.slice(0,lim).map(x=>`<div class="srow click" onclick="item('${x.item_code}')"><div class="sn">${esc(nm(x.name))}<div class="mute">${x.count_date?`นับ ${thd(x.count_date)}: ${f2(x.count_qty)} ${esc(x.count_unit||x.unit)}`:'ยังไม่เคยนับ'}${+x.inflow?` · เบิกเข้ามา ${f2(x.inflow)}`:''}</div></div>
-      <div class="sq">${x.est_qty!=null?`<b>${f2(x.est_qty)}</b>`:'<span class="mute">—</span>'}<span class="mute"> ${esc(x.unit)}</span></div></div>`).join('')||'<p class="mute">ไม่พบรายการ</p>'}${more(fr.length)}`;return}
+    $('stockT').innerHTML=`<div class="row" style="margin:0 0 6px;align-items:center"><span class="mute">${ST[st]} · ${fr.length} รายการ · ยอด = นับล่าสุด + ที่เบิกเข้ามาหลังนับ</span>${czBtn('front')}</div>
+    ${grpList(fr.map(x=>({...x,category:S.bal.find(y=>y.code===x.item_code)?.category})),'front',x=>`<div class="srow click" onclick="item('${x.item_code}')"><div class="sn">${esc(nm(x.name))}<div class="mute">${x.count_date?`นับ ${thd(x.count_date)}: ${f2(x.count_qty)} ${esc(x.count_unit||x.unit)}`:'ยังไม่เคยนับ'}${+x.inflow?` · เบิกเข้ามา ${f2(x.inflow)}`:''}</div></div>
+      <div class="sq">${x.est_qty!=null?`<b>${f2(x.est_qty)}</b>`:'<span class="mute">—</span>'}<span class="mute"> ${esc(x.unit)}</span></div></div>`)||'<p class="mute">ไม่พบรายการ</p>'}`;return}
   const isLow=b=>!b.auto_to&&b.open_date&&b.par_min!=null&&+b.par_min>0&&+b.qty<=+b.par_min;
-  let rows=S.bal.filter(b=>b.location===S.loc&&(!S.cat||b.category===S.cat));
+  let rows=S.bal.filter(b=>b.location===S.loc&&(!S.cat||catG(b,S.loc).k===S.cat));
   if(q)rows=rows.filter(b=>(b.name+b.code).toLowerCase().includes(q));
   if(S.low)rows=rows.filter(isLow).sort((a,b)=>a.qty/a.par_min-b.qty/b.par_min);
   const tot=rows.reduce((a,b)=>a+(b.open_date?+b.value||0:0),0);
-  $('stockT').innerHTML=`<div class="row" style="margin-bottom:4px"><span class="mute">${rows.length} รายการ</span>${adm?`<span class="mute" style="text-align:right">มูลค่า ฿${f0(tot)}</span>`:''}</div>
-  ${rows.slice(0,lim).map(b=>{const lo=isLow(b);return `<div class="srow click" onclick="item('${b.code}')"><div class="sn">${esc(nm(b.name))}
+  $('stockT').innerHTML=`<div class="row" style="margin-bottom:4px;align-items:center"><span class="mute">${rows.length} รายการ ${S.low?'':czBtn(S.loc)}</span>${adm?`<span class="mute" style="text-align:right">มูลค่า ฿${f0(tot)}</span>`:''}</div>
+  ${(S.low?(f=>rows.slice(0,lim).map(f).join('')):(f=>grpList(rows.sort((a,b)=>S.loc==='bar'&&a.count_grp&&b.count_grp?(a.count_sort??999)-(b.count_sort??999):a.code.localeCompare(b.code)),S.loc,f,adm?(b=>b.open_date?+b.value||0:0):null)))(b=>{const lo=isLow(b);return `<div class="srow click" onclick="item('${b.code}')"><div class="sn">${esc(nm(b.name))}
      <div class="mute">${[b.auto_to?`<span class="tag t-front">รับแล้วเข้า${ST[b.auto_to]}</span>`:'',b.par_min!=null&&+b.par_min>0?`min ${f2(b.par_min)}${b.par_max!=null?'–'+f2(b.par_max):''}`:'',adm&&(b.avg_cost??b.last_price)!=null?`ทุน ${f2(b.avg_cost??b.last_price)}`:''].filter(Boolean).join(' · ')}</div></div>
-    <div class="sq">${b.auto_to&&!b.open_date?'<span class="mute">→ ครัว</span>':b.open_date?`<b class="${lo?'low':''}">${f2(b.qty)}</b>`:'<span class="warn">รอตั้งยอด</span>'}<span class="mute"> ${esc(b.unit)}</span></div></div>`}).join('')||'<p class="mute">ไม่พบรายการ</p>'}${more(rows.length)}`;
+    <div class="sq">${b.auto_to&&!b.open_date?'<span class="mute">→ ครัว</span>':b.open_date?`<b class="${lo?'low':''}">${f2(b.qty)}</b>`:'<span class="warn">รอตั้งยอด</span>'}<span class="mute"> ${esc(b.unit)}</span></div></div>`})||'<p class="mute">ไม่พบรายการ</p>'}${S.low?more(rows.length):''}`;
 }
 async function item(code){
   const b=S.bal.find(x=>x.code===code);
@@ -277,7 +295,7 @@ async function item(code){
   const gr=mv.filter(x=>x.kind==='gr');
   const K={gr:'รับเข้า',issue:'จ่ายออก',open:'ยอดตั้งต้น',adjust:'ปรับยอด',transfer:'โอน'};
   $('sheet').innerHTML=`<div class="row"><h2 style="flex:5">${esc(b.name)}</h2><button class="btn sec" style="flex:0" onclick="closeM()">✕</button></div>
-  <p class="mute">${b.code} · ${esc(b.category||'')} · หน่วย ${esc(b.unit)} · <span class="tag t-${b.location}">${LOC[b.location]}</span>${b.auto_to?` · <span class="tag t-front">รับแล้วเบิกเลย → ${ST[b.auto_to]}</span>`:''}</p>
+  <p class="mute">${b.code} · ${esc(catG(b,b.location).k)} · หน่วย ${esc(b.unit)} · <span class="tag t-${b.location}">${LOC[b.location]}</span>${b.auto_to?` · <span class="tag t-front">รับแล้วเบิกเลย → ${ST[b.auto_to]}</span>`:''}</p>
   <div class="grid"><div class="kpi"><div class="l">คงเหลือ</div><div class="v">${b.open_date?f2(b.qty):'รอ'}</div><div class="s">${LOC[b.location]}</div></div><div class="kpi"><div class="l">ต้นทุนเฉลี่ย</div><div class="v">${f2(b.avg_cost)}</div></div><div class="kpi"><div class="l">ราคาล่าสุด</div><div class="v">${f2(b.last_price)}</div><div class="s">${esc(b.last_gr||'')}</div></div></div>
   ${FS.some(x=>x.item_code===code)?`<h3>หน้าบ้าน</h3><table>${FS.filter(x=>x.item_code===code).map(x=>`<tr><td>${ST[x.station]}</td><td class="n mute">${x.count_date?'นับ '+x.count_date.slice(5)+': '+f2(x.count_qty)+' '+esc(x.count_unit||x.unit):'ยังไม่นับ'}</td><td class="n mute">เข้ามา ${f2(x.inflow)}</td><td class="n"><b>${x.est_qty!=null?f2(x.est_qty):'—'}</b> ${esc(x.unit)}</td></tr>`).join('')}</table>`:''}
   ${canIssue()?`<div class="row" style="margin-top:8px"><input id="xQ" type="number" inputmode="decimal" step="any" placeholder="จำนวน (${esc(b.unit)})"><select id="xTo">${Object.entries(ST).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="btn sec" style="flex:0;white-space:nowrap" onclick="xfer('${code}')">โอนไปหน้าบ้าน</button></div>`:''}
