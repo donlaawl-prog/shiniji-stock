@@ -384,11 +384,19 @@ function cntForm(kind,st){const groups=kind==='front'?formRows('front',st):formR
   openM(`<div class="row"><h2 style="flex:5">✍️ ${title}</h2><button class="btn sec" style="flex:0" onclick="closeM()">✕</button></div>
   <div id="cnHave" class="mute" style="font-size:13px;margin:-4px 0 6px"></div>
   <div class="row"><input id="cnDate" type="date" onchange="cntPrefill('${kind}','${st||''}')" value="${new Date(Date.now()+1*3600e3).toISOString().slice(0,10)}"><label style="flex:0;white-space:nowrap;font-size:13px"><input id="cnZero" type="checkbox" style="width:auto" ${two?'checked':''}> ช่องว่าง = 0</label></div>
-  <table>${groups.map(([c,a])=>`<tr><th colspan=${two?4:3} style="position:static;background:#f3efe6">${esc(c)}</th></tr>`+a.map(b=>`<tr><td style="width:28px" class="mute">${b.no}</td><td>${esc(nm(b.name))}<div class="mute">${esc(b.unit)}${kind!=='front'?` · ระบบ ${b.open_date?f2(b.qty):'?'}`:''}</div></td><td class="n"><input class="qty cnQ" data-code="${b.code}" type="number" inputmode="decimal" step="any" min="0"></td>${two?(isKg(b)?`<td class="n"><input class="qty cnP" data-code="${b.code}" data-u="kg" type="number" inputmode="decimal" step="any" min="0" placeholder="เศษ g"></td>`:'<td class="n mute">—</td>'):''}</tr>`).join('')).join('')}</table>
+  <table>${groups.map(([c,a])=>`<tr><th colspan=${two?4:3} style="position:static;background:#f3efe6">${esc(c)}</th></tr>`+a.map(b=>`<tr><td style="width:28px" class="mute">${b.no}</td><td>${esc(nm(b.name))}<div class="mute">${esc(b.unit)}${kind!=='front'?` · ระบบ ${b.open_date?f2(b.qty):'?'}`:''}</div></td><td class="n"><input class="qty cnQ" data-code="${b.code}" data-sys="${kind!=='front'&&b.open_date?(+b.qty||0):''}" oninput="cntChk(this)" type="number" inputmode="decimal" step="any" min="0"></td>${two?(isKg(b)?`<td class="n"><input class="qty cnP" data-code="${b.code}" data-u="kg" type="number" inputmode="decimal" step="any" min="0" placeholder="เศษ g"></td>`:'<td class="n mute">—</td>'):''}</tr>`).join('')).join('')}</table>
   <div style="position:sticky;bottom:-16px;background:#fff;padding:10px 0;border-top:1px solid var(--line)"><button class="btn" onclick="cntSave('${kind}','${st||''}')">บันทึกใบนับ</button></div>`);
   document.querySelectorAll('#modal .cnQ,#modal .cnP').forEach((el,i,all)=>el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();all[i+1]?.focus()}}));cntPrefill(kind,st)}
 // numbers already saved for this sheet/date are shown in the boxes; saving sends only new or changed rows (front saves merge, never wipe the sheet)
 let CNS={};
+// live check while typing (store/bar): red = far above the system (missing decimal / wrong unit), amber = more than the system with no receipt
+function cntChk(el){const sys=el.dataset.sys;let h=el.parentElement.querySelector('.cnW');if(sys===''||el.value===''){el.style.background=CNS[el.dataset.code]?'#eef6ea':'';if(h)h.remove();return}
+  const v=+el.value,s=+sys;let msg='',bg='';
+  if((s>0&&v>=s*5&&v-s>=1)||(s<=0&&v>=50)){msg=`⚠️ สูงกว่าระบบมาก (ระบบ ${f2(s)}) ลืมจุด/ผิดหน่วย?`;bg='#fde2e2'}
+  else if(v>s*1.2&&v-s>=0.2){msg=`เพิ่มจากระบบ ${f2(s)} — มีของเข้าใช่ไหม`;bg='#fff3d6'}
+  el.style.background=bg||(CNS[el.dataset.code]?'#eef6ea':'');
+  if(!msg){if(h)h.remove();return}
+  if(!h){h=document.createElement('div');h.className='cnW';h.style.cssText='font-size:11px;line-height:1.2;color:#b42318;max-width:140px';el.after(h)}h.textContent=msg}
 async function cntPrefill(kind,st){CNS={};const box=$('cnHave');document.querySelectorAll('#modal .cnQ,#modal .cnP').forEach(el=>{el.value='';el.style.background=''});if(box)box.textContent='';
   let L=[];try{L=await rpc('st_count_get',{p_kind:kind,p_date:$('cnDate').value,p_station:st||null})||[]}catch(e){return}
   let n=0;L.forEach(r=>{const q=document.querySelector(`#modal .cnQ[data-code="${r.code}"]`);if(!q)return;CNS[r.code]={qty:+r.qty,partial:+(r.partial||0)};q.value=+r.qty;q.style.background='#eef6ea';

@@ -1,4 +1,4 @@
-// Weekly supplier price check: "ask" pushes item list + last prices to supplier groups; "summary" reads replies with Gemini and posts a comparison to summary groups
+// Weekly supplier price check: "ask" pushes item list + last prices to supplier groups; "summary" reads replies with Gemini and posts a comparison to summary groups; "par" daily order reminder; "weekly" purchasing report; "countalert" odd-count alert after a count sheet is saved
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
@@ -182,6 +182,36 @@ async function weekly(sendTo?: string, from?: string, to?: string) {
   return { sent_to: targets.length, messages: msgs.length, preview: sendTo === "none" ? msgs : undefined };
 }
 
+// Count anomaly alert: fired by st_save_count right after a count sheet is saved; silent when nothing looks wrong
+async function countalert(b: any) {
+  const loc = b.loc, date = b.date, st = b.station ?? null;
+  const a: any = await rpc("st_count_anomalies", { p_loc: loc, p_date: date, p_station: st });
+  const items: any[] = a?.items ?? [];
+  if (!items.length) return { sent: 0, reason: "ok" };
+  const ST: Record<string, string> = { hot: "ครัวร้อน", cold: "ครัวเย็น", service: "บริการ", bar: "บาร์" };
+  const where = loc === "bar" ? "สโตร์บาร์" : loc === "store" ? "สโตร์หลังบ้าน" : `หน้าบ้าน · ${ST[st] ?? st}`;
+  const d = new Date(date + "T00:00:00");
+  const typo = items.filter((x) => x.kind === "typo"), up = items.filter((x) => x.kind === "up");
+  const L: string[] = [`⚠️ ใบนับ${where} ${d.getDate()}/${d.getMonth() + 1} · ${b.who ?? ""}`];
+  let i = 0;
+  if (typo.length) {
+    L.push("", "ตัวเลขน่าจะผิด (ลืมจุด/ผิดหน่วย):");
+    for (const x of typo.slice(0, 8)) L.push(`${++i}. ${short(x.name)} กรอก ${f(x.cnt)} ${x.unit ?? ""} (ระบบ ${f(x.sys)})`);
+  }
+  if (up.length) {
+    L.push("", "ยอดเพิ่มทั้งที่ไม่มีของเข้า:");
+    for (const x of up.slice(0, 10 - Math.min(typo.length, 8))) L.push(`${++i}. ${short(x.name)} ${f(x.sys)} → ${f(x.cnt)} ${x.unit ?? ""} (+฿${f(x.baht)})`);
+  }
+  if (items.length > i) L.push(`…และอีก ${items.length - i} รายการ`);
+  if (loc !== "front" && a.value_change != null) L.push("", `มูลค่าสโตร์เปลี่ยน ${a.value_change >= 0 ? "+" : ""}฿${f(a.value_change)} · ตอนนี้ ฿${f(a.value_now)}`);
+  L.push("", `แก้ในใบนับเดิมได้เลย (ช่องสีเขียว = บันทึกแล้ว) ${APP}`);
+  const msg = L.join("\n");
+  if (b.send_to === "none") return { sent: 0, preview: msg };
+  const targets: string[] = b.send_to ? [b.send_to] : (await sb(`st_groups?select=group_id&count_alert=eq.true&role=in.(internal,summary)&left_at=is.null`)).map((g: any) => g.group_id);
+  for (const t of targets) await push(t, msg);
+  return { sent: targets.length, items: items.length };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   try {
@@ -194,6 +224,7 @@ Deno.serve(async (req) => {
     if (body.mode === "summary") return json({ ok: true, result: await summary(body.send_to) });
     if (body.mode === "weekly") return json({ ok: true, result: await weekly(body.send_to, body.from, body.to) });
     if (body.mode === "par") return json({ ok: true, result: await par(body.send_to, body.dow) });
+    if (body.mode === "countalert") return json({ ok: true, result: await countalert(body) });
     return json({ error: "mode" }, 400);
   } catch (e) { return json({ error: String(e) }, 500); }
 });
