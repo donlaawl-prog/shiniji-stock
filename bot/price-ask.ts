@@ -129,9 +129,11 @@ async function par(sendTo?: string, dowOverride?: number) {
   const redToday = Object.values(today).flat().filter(must).length, redUrg = Object.values(urgent).flat().filter((r) => r.red).length;
   if (!redToday && !redUrg && !bo.length && !ex.length) return { note: "วันนี้ไม่มีของต้องสั่ง (มีแค่ใกล้ Min)", sent_to: 0, yellow: nToday };
   const ST: Record<string, string> = { service: "บริการ", hot: "ครัวร้อน", cold: "ครัวเย็น", bar: "บาร์" };
-  const loc = (l: string, st?: string) => (l === "bar" ? " [บาร์]" : l === "front" ? ` [หน้าบ้าน·${ST[st ?? ""] ?? st ?? ""} ยอดนับ]` : "");
+  const loc = (l: string, st?: string) => (l === "bar" ? " [บาร์]" : l === "front" ? ` [${ST[st ?? ""] ?? st ?? ""}]` : "");
   const qty = (r: any) => f(/^(kg|g|l|ml|กก|กรัม|ลิตร)/i.test(r.unit ?? "") ? r.order : Math.ceil(r.order));
-  const line = (r: any) => `${r.red ? "🔴" : r.extra ? "⚪" : "🟡"} ${(r.name ?? "").replace(/^\[\d+\]\s*/, "")}${loc(r.location, r.station)}\n   เหลือ ${f(r.qty)} ${r.unit} / Min ${f(r.min)} → สั่ง ${qty(r)} ${r.unit}`;
+  const UTH: Record<string, string> = { kg: "กก.", bt: "ขวด", pack: "แพ็ค", can: "กระป๋อง", box: "กล่อง", bag: "ถุง", tray: "แผง", pc: "ชิ้น", each: "ชิ้น", gallon: "แกลลอน", keg: "ถัง", sack: "กระสอบ", carton: "ลัง", pail: "ถัง" };
+  const uTH = (u: string) => UTH[(u ?? "").toLowerCase()] ?? u ?? "";
+  const line = (r: any) => `${r.red ? "🔴" : r.extra ? "⚪" : "🟡"} ${short(r.name)}${loc(r.location, r.station)} · เหลือ ${f(r.qty)} (Min ${f(r.min)}) → สั่ง ${qty(r)} ${uTH(r.unit)}`;
   // only lines that must be ordered (🔴 below Min, ⚪ rest of a "order together" set), capped; 🟡 near-Min only as a count
   const blocksOf = (by: Record<string, any[]>, cap: number) => {
     let left = cap, hidden = 0, yelOnly = 0; const out: string[] = [];

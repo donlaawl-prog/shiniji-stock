@@ -553,12 +553,16 @@ async function handleText(t: string): Promise<string | Ans | null> {
     }).join("\n");
   }
   if (/^(ต้องสั่ง|สั่งอะไร|ของใกล้หมด|ต่ำกว่า ?par|ต่ำกว่า ?min)/i.test(m)) {
-    const rows: any[] = await rpc("st_bot_order", {});
+    // same source as the daily reminder: store/bar balance, kitchen-held items by their latest count; only what is below Min
+    const rows: any[] = (await rpc("st_par_alerts", {})).filter((r: any) => r.red);
     if (!rows.length) return "✅ ไม่มีของต่ำกว่า Min";
     const g: Record<string, any[]> = {}; rows.forEach((r) => (g[r.vendor] ??= []).push(r));
     let n = 0; const out: string[] = [];
-    for (const [v, a] of Object.entries(g)) { if (n >= 45) break; out.push(`\n【${vshort(v)}】`); for (const r of a) { if (n++ >= 45) break; out.push(`• ${short(r.name)} เหลือ ${f(r.qty)} → สั่ง ${f(Math.max(r.order, 0))} ${r.unit}`); } }
-    return `🛒 ต่ำกว่า Min ${rows.length} รายการ` + out.join("\n") + (rows.length > 45 ? `\n\n…ดูทั้งหมดในเว็บ (สต๊อก → เฉพาะต่ำกว่า Par)\n${APP}` : "");
+    for (const [v, a] of Object.entries(g).sort((x, y) => y[1].length - x[1].length)) {
+      if (n >= 25) break; out.push(`\n【${vshort(v)}】`);
+      for (const r of a) { if (n++ >= 25) break; out.push(`• ${short(r.name)}${r.location === "front" ? ` [${DEPT[r.station] ?? r.station}]` : r.location === "bar" ? " [บาร์]" : ""} เหลือ ${f(r.qty)} → สั่ง ${f(Math.max(+r.order, 0))} ${uTH(r.unit)}`); }
+    }
+    return `🛒 ต่ำกว่า Min ${rows.length} รายการ` + out.join("\n") + (rows.length > 25 ? `\n\n…อีก ${rows.length - 25} รายการ ดูในเว็บ ${APP}` : "");
   }
   if ((a = m.match(/^ยอดซื้อ ?(.*)$/))) {
     const q = a[1]?.trim() || null;
