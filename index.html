@@ -451,7 +451,7 @@ let CNS={};
 // หลายช่องในบรรทัดเดียว (st_front_items.parts): ยอด = Σ ช่อง×f เป็นหน่วยสต๊อก
 // last front count as staff counted it: two-box items (full packs + loose) are stored as one total in the system unit → split back for display
 function cntShow(x){const q=+x.count_qty;const fi=FI.find(y=>y.station===x.station&&y.item_code===x.item_code);const p=fi&&fi.parts;
-  if(!(p&&p.length>=2&&+p[0].f>0&&+p[1].f>0&&!/ชั่ง/.test(p[0].u)))return `${f2(q)} ${esc(p?uTH(x.unit):(x.count_unit||x.unit))}`;
+  if(!(p&&p.length>=2&&+p[0].f>0&&+p[1].f>0&&!/ชั่ง/.test(p[0].u)&&(+p[1].f<+p[0].f||/กะ/.test(p[1].u))))return `${f2(q)} ${esc(p?uTH(x.unit)+' (รวมทุกช่อง)':(x.count_unit||x.unit))}`;
   const f0=+p[0].f,f1=+p[1].f;let n=Math.floor(q/f0+1e-6),r=Math.round((q-n*f0)/f1*100)/100;if(r<0.01)r=0;
   const s2=/ชั่ง ก\./.test(p[1].u)?`${f2(Math.round(r))} ก. (${esc(p[1].u.replace(/\s*ชั่ง ก\./,'').trim())})`:`${f2(r)} ${esc(p[1].u.replace(/\s*\(.*\)\s*/,'').trim())}`;
   return [n?`${n} ${esc(p[0].u)}`:'',r?s2:''].filter(Boolean).join(' + ')||`0 ${esc(p[0].u)}`}
