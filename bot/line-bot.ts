@@ -488,6 +488,15 @@ const ASK_RE = /^(.{1,30}?)\s*(?:เหลือ(?:อยู่)?\s*(?:เท่
 const dm = (d: string) => { const [, mo, da] = String(d).split("-"); return `${+da}/${+mo}`; };
 const stripName = (n: string) => short(n).replace(/^FG\./, "");
 type Ans = { text: string; qr?: string[] };
+const UTH: Record<string, string> = { kg: "กก.", g: "ก.", bt: "ขวด", pack: "แพ็ค", can: "กระป๋อง", box: "กล่อง", bag: "ถุง", tray: "แผง", pc: "ชิ้น", each: "ชิ้น", gallon: "แกลลอน", keg: "ถัง", sack: "กระสอบ", carton: "ลัง", l: "ลิตร", ml: "มล." };
+const uTH = (u: string) => UTH[(u ?? "").toLowerCase()] ?? u ?? "";
+// short Thai name; when two names look the same, add the brand/size in brackets so they can be told apart
+function labelsOf(its: any[]) {
+  const base = its.map((i) => stripName(i.name)); const cnt: Record<string, number> = {}; base.forEach((b) => (cnt[b] = (cnt[b] ?? 0) + 1));
+  return its.map((i, k) => { if (cnt[base[k]] < 2) return base[k];
+    const ex = [...(i.name ?? "").matchAll(/\(([^)]*)\)/g)].map((m) => m[1]).filter((x) => !/^(kg|g)$/i.test(x));
+    return `${base[k]} (${ex.slice(-2).join(" · ") || i.code.slice(-4)})`; });
+}
 async function stockAnswer(qRaw: string): Promise<Ans> {
   const q = (qRaw ?? "").trim();
   if (!q) return { text: `📦 พิมพ์ สต็อก ตามด้วยชื่อของ เช่น\n• สต็อก นมสด\n• สต็อก แซลมอน\n• โค้กเหลือเท่าไหร่\nหรือพิมพ์ ต้องสั่ง เพื่อดูของที่ต่ำกว่า Min`, qr: ["ต้องสั่ง", "สต็อก แซลมอน", "สต็อก นมสด"] };
@@ -511,17 +520,18 @@ async function stockAnswer(qRaw: string): Promise<Ans> {
   const [bal, fr]: any[][] = await Promise.all([
     sb(`st_balance?select=code,qty,unit,location,open_date,par_min&code=in.(${codes})`),
     sb(`st_front_stock?select=station,item_code,est_qty,count_date,count_qty,count_unit,factor,inflow&item_code=in.(${codes})`)]);
-  const lines = top.map((it) => {
+  const labels = labelsOf(top);
+  const lines = top.map((it, k) => {
     const parts: string[] = [];
     const b = bal.find((x) => x.code === it.code);
     if (b && ["store", "bar"].includes(b.location) && !(it.auto_to && !+b.qty))
-      parts.push(`${LOC[b.location]}: ${b.open_date ? `${f(b.qty)} ${b.unit}` : "ยังไม่ได้ตั้งยอด"}${b.open_date && b.par_min != null && +b.qty <= +b.par_min ? ` ⚠️ต่ำกว่า Min ${f(b.par_min)}` : ""}`);
+      parts.push(`${LOC[b.location]}: ${b.open_date ? `${f(b.qty)} ${uTH(b.unit)}` : "ยังไม่ได้ตั้งยอด"}${b.open_date && b.par_min != null && +b.qty <= +b.par_min ? ` ⚠️ต่ำกว่า Min ${f(b.par_min)}` : ""}`);
     for (const x of fr.filter((y) => y.item_code === it.code)) {
       if (!x.count_date) { parts.push(`${DEPT[x.station] ?? x.station}: ยังไม่เคยนับ`); continue; }
-      const cnt = x.count_unit && +x.factor !== 1 ? `${f(x.count_qty)} ${x.count_unit}` : `${f(x.count_qty)} ${it.unit}`;
-      parts.push(`${DEPT[x.station] ?? x.station}: ≈ ${f(x.est_qty ?? 0)} ${it.unit} (นับ ${dm(x.count_date)} = ${cnt}${+x.inflow ? ` + เข้ามาหลังนับ ${f(x.inflow)}` : ""})`);
+      const cnt = x.count_unit && +x.factor !== 1 ? `${f(x.count_qty)} ${x.count_unit}` : `${f(x.count_qty)} ${uTH(it.unit)}`;
+      parts.push(`${DEPT[x.station] ?? x.station}: ≈ ${f(x.est_qty ?? 0)} ${uTH(it.unit)} (นับ ${dm(x.count_date)} = ${cnt}${+x.inflow ? ` + เข้ามาหลังนับ ${f(x.inflow)}` : ""})`);
     }
-    return `• ${stripName(it.name)}\n  ${parts.length ? parts.join("\n  ") : "ไม่มียอดในระบบ"}`;
+    return `• ${labels[k]}\n  ${parts.length ? parts.join("\n  ") : "ไม่มียอดในระบบ"}`;
   });
   return { text: `📦 ${q}${total > 6 ? ` · เจอ ${total} รายการ แสดง 6 ตัวที่ตรงสุด` : ""}\n${lines.join("\n")}` };
 }
