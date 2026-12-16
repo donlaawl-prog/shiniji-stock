@@ -455,8 +455,12 @@ function cuParts(p,q){if(!(p&&p.length>=2&&+p[0].f>0&&+p[1].f>0&&!/ชั่ง/
   const s2=/ชั่ง ก\./.test(p[1].u)?`${f2(Math.round(r))} ก. (${p[1].u.replace(/\s*ชั่ง ก\./,'').trim()})`:`${f2(r)} ${p[1].u.replace(/\s*\(.*\)\s*/,'').trim()}`;
   return (neg?'−':'')+([n?`${n} ${p[0].u}`:'',r?s2:''].filter(Boolean).join(' + ')||`0 ${p[0].u}`)}
 const frDef=x=>FI.find(y=>y.station===x.station&&y.item_code===x.item_code)||{};
-function cntShow(x){const q=+x.count_qty,fi=frDef(x);if(fi.parts)return esc(cuParts(fi.parts,q)||`${f2(q)} ${uTH(x.unit)} (รวมทุกช่อง)`);return `${f2(q)} ${esc(x.count_unit||x.unit)}`}
+const infoN=p=>p?p.findIndex(z=>+z.f===0):-1;   // a box with factor 0 = a count kept for show (e.g. Teys: packs) while another box carries the weight
+function detTxt(p,d){if(!p||!Array.isArray(d))return null;const t=p.map((z,i)=>d[i]==null||d[i]===''?'':/ชั่ง/.test(z.u)?`ชั่ง ${f2(d[i])} ${(z.u.match(/กก\.|ก\./)||[''])[0]}`:`${f2(d[i])} ${z.u.replace(/\s*\(.*\)\s*/,'').trim()}`).filter(Boolean);return t.length?t.join(' · '):null}
+function cntShow(x){const q=+x.count_qty,fi=frDef(x);if(fi.parts){const dt=(infoN(fi.parts)>=0||!cuParts(fi.parts,q))&&detTxt(fi.parts,x.count_detail);if(dt)return esc(dt)}if(fi.parts)return esc(cuParts(fi.parts,q)||`${f2(q)} ${uTH(x.unit)}${infoN(fi.parts)>=0?'':' (รวมทุกช่อง)'}`);return `${f2(q)} ${esc(x.count_unit||x.unit)}`}
 function estShow(x){const q=+x.est_qty,fi=frDef(x),su=uTH(x.unit),cu=fi.count_unit||x.count_unit,uf=+(fi.unit_factor??x.unit_factor)||1;
+  const ii=infoN(fi.parts);if(ii>=0){const d=x.count_detail,n0=Array.isArray(d)?+d[ii]:NaN,k=+x.count_qty;
+    if(n0>=0&&k>0){const n=Math.round(n0*q/k);return {main:`${Math.abs(q-k)<1e-6?'':'≈ '}${f2(n)} ${fi.parts[ii].u.replace(/\s*\(.*\)\s*/,'').trim()}`,sub:`${f2(q)} ${su}`}}return {main:`${f2(q)} ${su}`,sub:''}}
   if(fi.parts){const t=cuParts(fi.parts,q);return t?{main:t,sub:`${f2(q)} ${su}`}:{main:`${f2(q)} ${su}`,sub:''}}
   if(cu&&uf!==1)return {main:`${f2(Math.round(q/uf*10)/10)} ${cu}`,sub:`${f2(q)} ${su}`};return {main:`${f2(q)} ${cu||su}`,sub:''}}
 const estHtml=x=>{if(x.est_qty==null)return '<span class="mute">—</span>';const e=estShow(x);return `<b>${esc(e.main)}</b>${e.sub?`<div class="mute" style="font-size:11px;font-weight:400">= ${esc(e.sub)}</div>`:''}`};
@@ -479,14 +483,17 @@ function cntChk(el){const sys=el.dataset.sys,u=el.dataset.u||'';
   if(!h){h=document.createElement('div');h.className='cnW';h.style.cssText='font-size:11px;line-height:1.2;color:#b42318;max-width:140px';el.closest('td').appendChild(h)}h.textContent=msg}
 async function cntPrefill(kind,st){CNS={};const box=$('cnHave');document.querySelectorAll('#modal .cnQ,#modal .cnP,#modal .cnX').forEach(el=>{el.value='';el.style.background=''});document.querySelectorAll('#modal .cnPs').forEach(el=>el.textContent='');if(box)box.textContent='';
   let L=[];try{L=await rpc('st_count_get',{p_kind:kind,p_date:$('cnDate').value,p_station:st||null})||[]}catch(e){return}
-  let n=0;L.forEach(r=>{const q=document.querySelector(`#modal .cnQ[data-code="${r.code}"]`);if(!q)return;CNS[r.code]={qty:+r.qty,partial:+(r.partial||0)};q.value=+r.qty;q.style.background='#eef6ea';if(q.type==='hidden')cntParts(r.code);
+  let n=0;L.forEach(r=>{const q=document.querySelector(`#modal .cnQ[data-code="${r.code}"]`);if(!q)return;CNS[r.code]={qty:+r.qty,partial:+(r.partial||0),detail:r.detail||null};q.value=+r.qty;q.style.background='#eef6ea';if(Array.isArray(r.detail))document.querySelectorAll(`#modal .cnX[data-code="${r.code}"]`).forEach((x,i)=>{if(r.detail[i]!=null){x.value=r.detail[i];x.style.background='#eef6ea'}});if(q.type==='hidden')cntParts(r.code);
     const p=document.querySelector(`#modal .cnP[data-code="${r.code}"]`);if(p&&+r.partial){p.value=Math.round(r.partial*1000);p.style.background='#eef6ea'}n++});
   if(box&&n){const w=L.map(r=>r.by).filter((v,i,a)=>v&&a.indexOf(v)===i).join(', ');box.innerHTML=`🟩 วันนี้บันทึกไว้แล้ว <b>${n}</b> รายการ${w?' โดย '+esc(w):''} — กรอกต่อ/แก้เฉพาะช่องได้เลย ของเดิมไม่หาย`}}
-async function cntSave(kind,st){const zero=$('cnZero').checked;const rows=[];
+async function cntSave(kind,st){const zero=$('cnZero').checked;const rows=[],miss=[];
   document.querySelectorAll('#modal .cnQ').forEach(el=>{const p=document.querySelector(`#modal .cnP[data-code="${el.dataset.code}"]`);let part=p&&p.value!==''?+p.value:0;if(part&&p.dataset.u!=='kg')part=0;else if(part)part=part/1000;
     const o=CNS[el.dataset.code];
     if(el.value==='' && !part){if(zero&&!o)rows.push({code:el.dataset.code,qty:0});return}
-    const q=+el.value||0;if(o&&Math.abs(o.qty-q)<1e-9&&Math.abs((o.partial||0)-(part||0))<1e-9)return;rows.push({code:el.dataset.code,qty:q,partial:part})});
+    const xs=[...document.querySelectorAll(`#modal .cnX[data-code="${el.dataset.code}"]`)];const det=xs.length&&xs.some(x=>x.value!=='')?xs.map(x=>x.value===''?null:+x.value):null;
+    if(det&&xs.some((x,i)=>+x.dataset.f===0&&det[i])&&xs.every((x,i)=>+x.dataset.f===0||det[i]==null)){miss.push(el.dataset.code);return}
+    const q=+el.value||0;if(o&&Math.abs(o.qty-q)<1e-9&&Math.abs((o.partial||0)-(part||0))<1e-9&&JSON.stringify(o.detail||null)===JSON.stringify(det))return;rows.push(det?{code:el.dataset.code,qty:q,partial:part,detail:det}:{code:el.dataset.code,qty:q,partial:part})});
+  if(miss.length)return toast(`ยังไม่ได้ชั่งน้ำหนัก: ${miss.map(c=>nm((S.bal.find(b=>b.code===c)||{}).name||c)).join(', ')} — ใส่ทั้งจำนวนและน้ำหนัก`);
   if(!rows.length)return toast(Object.keys(CNS).length?'ไม่มีตัวเลขเปลี่ยน — บันทึกไว้ครบแล้ว':'ยังไม่ได้กรอก');
   // 15 ธ.ค.: บาร์กรอก 895 แทน 0.895 ถัง → มูลค่าสโตร์บาร์พุ่ง 4 ล้าน · เตือนตัวเลขที่สูงกว่าระบบมาก (ลืมจุด/ผิดหน่วย)
   if(kind!=='front'){const odd=rows.map(r=>{const b=S.bal.find(x=>x.code===r.code&&x.location===kind);const sys=b?+b.qty||0:0;
