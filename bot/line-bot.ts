@@ -1,7 +1,7 @@
 // Shiniji Store LINE bot — group roles, internal commands, form reading (Gemini), silent capture in supplier groups, PO PDF capture, prep/yield sheets, waste
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
-let LINE_TOKEN = "", LINE_SECRET = "", GEMINI = "", MODEL = "gemini-3.5-flash", FORM_MODE = "manual";
+let LINE_TOKEN = "", LINE_SECRET = "", GEMINI = "", MODEL = "gemini-3.5-flash", FORM_MODE = "manual", CRON = "";
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const SB_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const APP = "https://donlaawl-prog.github.io/shiniji-stock/";
@@ -31,6 +31,12 @@ async function reply(token: string, text: string) {
     body: JSON.stringify({ replyToken: token, messages: [{ type: "text", text: text.slice(0, 4900) }] }),
   });
 }
+// reply; if the reply token expired (slow AI), push to the group instead
+async function replyOrPush(token: string, to: string | undefined, text: string) {
+  const r = await fetch("https://api.line.me/v2/bot/message/reply", { method: "POST", headers: { Authorization: `Bearer ${LINE_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ replyToken: token, messages: [{ type: "text", text: text.slice(0, 4900) }] }) });
+  if (r.ok || !to) return;
+  await fetch("https://api.line.me/v2/bot/message/push", { method: "POST", headers: { Authorization: `Bearer ${LINE_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ to, messages: [{ type: "text", text: text.slice(0, 4900) }] }) }).catch(() => {});
+}
 async function lineImage(id: string): Promise<{ b64: string; mime: string }> {
   const r = await fetch(`https://api-data.line.me/v2/bot/message/${id}/content`, { headers: { Authorization: `Bearer ${LINE_TOKEN}` } });
   const buf = new Uint8Array(await r.arrayBuffer());
@@ -38,14 +44,21 @@ async function lineImage(id: string): Promise<{ b64: string; mime: string }> {
   return { b64: btoa(s), mime: r.headers.get("content-type") ?? "image/jpeg" };
 }
 
-// Gemini with model fallback (models get retired / overloaded)
+// Gemini with model fallback (models get retired / overloaded); 2 rounds with a short wait, then AI_BUSY so the caller can tell the user instead of going silent
+class AIBusy extends Error {}
 async function gfetch(init: RequestInit) {
-  let r: Response | null = null;
-  for (const m of [...new Set([MODEL, "gemini-3.5-flash", "gemini-flash-latest", "gemini-3.5-flash-lite"])]) {
-    r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${GEMINI}`, init);
-    if (![404, 429, 500, 503].includes(r.status)) return r;
+  let last = "";
+  for (let round = 0; round < 2; round++) {
+    for (const m of [...new Set([MODEL, "gemini-3.5-flash", "gemini-flash-latest", "gemini-3.5-flash-lite"])]) {
+      let r: Response;
+      try { r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${GEMINI}`, { ...init, signal: AbortSignal.timeout(30000) }); }
+      catch (e) { last = "timeout"; continue; }
+      if (![404, 429, 500, 503].includes(r.status)) return r;
+      last = String(r.status);
+    }
+    if (round === 0) await new Promise((ok) => setTimeout(ok, 4000));
   }
-  return r!;
+  throw new AIBusy("AI_BUSY " + last);
 }
 
 // ---------- groups
@@ -89,8 +102,22 @@ const PO_PROMPT = `This file is a Purchase Order (ใบสั่งซื้อ
 Otherwise extract: PO number (like PO2600821), supplier/vendor name exactly as printed, PO date (YYYY-MM-DD; convert Thai Buddhist year 2569 → 2026), every line item: product code as printed, item name, quantity, unit, unit price (before VAT), line amount (before VAT), and the total before VAT.
 If the PDF contains several POs, return them all.
 Return JSON {"is_po":boolean,"pos":[{"po_no":string,"supplier":string,"po_date":string|null,"total":number|null,"lines":[{"code":string|null,"name":string,"qty":number,"unit":string|null,"price":number|null,"amount":number|null}]}]}`;
+async function sha(s: string) { const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)); return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join(""); }
 async function handlePO(ev: any, gid: string) {
   const file = await lineImage(ev.message.id);
+  const hash = await sha(file.b64);
+  const seen: any[] = await sb(`st_bot_log?select=id,at,result&msg_type=eq.po&result->>hash=eq.${hash}&order=at.desc&limit=1`);
+  if (seen.length) {
+    const r0 = seen[0].result ?? {};
+    if (!r0.pending) return (r0.pos ?? []).length ? `📄 PO นี้เก็บไว้แล้ว ✅ (${r0.pos.map((p: any) => p.po_no).join(", ")})` : null;
+    if (Date.now() - new Date(seen[0].at).getTime() < 5 * 60e3) return null; // the same file is being read right now (sent to 2 groups)
+    await sb(`st_bot_log?id=eq.${seen[0].id}`, { method: "DELETE" }).catch(() => {});
+  }
+  const [mark] = await sb("st_bot_log?select=id", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ group_id: gid, user_id: ev.source.userId ?? null, msg_type: "po", result: { hash, pending: true } }) });
+  try { return await readPO(ev, gid, file, hash, mark.id); }
+  catch (e) { await sb(`st_bot_log?id=eq.${mark.id}`, { method: "DELETE" }).catch(() => {}); throw e; }
+}
+async function readPO(ev: any, gid: string, file: { b64: string; mime: string }, hash: string, logId: number) {
   const r = await gfetch({
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ contents: [{ parts: [{ text: PO_PROMPT }, { inline_data: { mime_type: "application/pdf", data: file.b64 } }] }], generationConfig: { responseMimeType: "application/json", temperature: 0 } }),
@@ -98,7 +125,7 @@ async function handlePO(ev: any, gid: string) {
   const j = await r.json(); const t = j?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!t) throw new Error("Gemini PO: " + JSON.stringify(j).slice(0, 300));
   const res = JSON.parse(t);
-  await log({ group_id: gid, user_id: ev.source.userId ?? null, msg_type: "po", result: res });
+  await sb(`st_bot_log?id=eq.${logId}`, { method: "PATCH", body: JSON.stringify({ result: { ...res, hash } }) });
   if (!res.is_po || !res.pos?.length) return null;
   const out: string[] = [];
   for (const p of res.pos) {
@@ -198,6 +225,11 @@ type QR = { label: string; data: string; text?: string };
 async function replyQ(token: string, text: string, qr: QR[] = []) {
   const msg: any = { type: "text", text: text.slice(0, 4900) };
   if (qr.length) msg.quickReply = { items: qr.slice(0, 13).map((q) => ({ type: "action", action: { type: "postback", label: q.label.slice(0, 20), data: q.data, displayText: (q.text ?? q.label).slice(0, 300) } })) };
+  await fetch("https://api.line.me/v2/bot/message/reply", { method: "POST", headers: { Authorization: `Bearer ${LINE_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ replyToken: token, messages: [msg] }) });
+}
+async function replyM(token: string, gid: string | undefined, a: Ans) {
+  if (!a.qr?.length) return replyOrPush(token, gid, a.text);
+  const msg = { type: "text", text: a.text.slice(0, 4900), quickReply: { items: a.qr.slice(0, 13).map((t) => ({ type: "action", action: { type: "message", label: t.slice(0, 20), text: t } })) } };
   await fetch("https://api.line.me/v2/bot/message/reply", { method: "POST", headers: { Authorization: `Bearer ${LINE_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ replyToken: token, messages: [msg] }) });
 }
 async function readScale(mid: string) {
@@ -441,7 +473,7 @@ async function handleImage(ev: any) {
 
 // ---------- internal text commands
 const HELP = `🤖 คำสั่งบอท Shiniji Store
-• สต๊อก [ชื่อ] — ยอดคงเหลือ
+• สต็อก [ชื่อ] หรือ [ชื่อ]เหลือเท่าไหร่ — ยอดสโตร์ + ยอดที่แต่ละครัวนับล่าสุด
 • ราคา [ชื่อ] — ราคาซื้อล่าสุด/เฉลี่ย 3 เดือน/ซัพ
 • ต้องสั่ง — ของที่ต่ำกว่า Min แยกตามซัพ
 • ยอดซื้อ หรือ ยอดซื้อ [ชื่อซัพ] — เดือนนี้เทียบเดือนก่อน
@@ -450,14 +482,56 @@ const HELP = `🤖 คำสั่งบอท Shiniji Store
 • ของเสีย: ส่งรูปของบนตาชั่ง แล้วพิมพ์ "เสีย แซลมอน" → แตะสาเหตุ (พิมพ์น้ำหนักเองได้ เช่น เสีย แซลมอน 0.8) · ยกเลิกเสีย
 🔗 ${APP}`;
 
-async function handleText(t: string): Promise<string | null> {
+// ---------- STOCK lookup: "สต็อก นม" / "สต็อกนม" / "นมเหลือเท่าไหร่" / 10-digit code; store/bar balance + each kitchen's latest count
+const STOCK_RE = /^(?:เช็ค|เช็ก|ดู)?\s*(?:สต๊อก|สต็อก|สต๊อค|สต็อค|สตอก|stock)\s*(.*)$/i;
+const ASK_RE = /^(.{1,30}?)\s*(?:เหลือ(?:อยู่)?\s*(?:เท่าไหร่|เท่าไร|เท่าไร่|เท่าไหร|กี่\S*)|เหลือไหม|เหลือมั้ย|หมดยัง|หมดรึยัง|หมดหรือยัง)\s*[?？]*$/;
+const dm = (d: string) => { const [, mo, da] = String(d).split("-"); return `${+da}/${+mo}`; };
+const stripName = (n: string) => short(n).replace(/^FG\./, "");
+type Ans = { text: string; qr?: string[] };
+async function stockAnswer(qRaw: string): Promise<Ans> {
+  const q = (qRaw ?? "").trim();
+  if (!q) return { text: `📦 พิมพ์ สต็อก ตามด้วยชื่อของ เช่น\n• สต็อก นมสด\n• สต็อก แซลมอน\n• โค้กเหลือเท่าไหร่\nหรือพิมพ์ ต้องสั่ง เพื่อดูของที่ต่ำกว่า Min`, qr: ["ต้องสั่ง", "สต็อก แซลมอน", "สต็อก นมสด"] };
+  let items: any[] = [];
+  if (/^\d{10}$/.test(q)) items = await sb(`st_items?select=code,name,unit,location,auto_to&code=eq.${q}`);
+  else for (const s of [...new Set([q, q.replace(/\s+/g, "")])]) {
+    items = await sb(`st_items?select=code,name,unit,location,auto_to&active=is.true&name=ilike.*${encodeURIComponent(s)}*&limit=80`);
+    if (items.length) break;
+  }
+  if (!items.length) items = await rpc("st_find_item", { p_q: q, p_station: null }).catch(() => []);
+  if (!items.length) return { text: `ไม่เจอ "${q}" ในระบบ ลองพิมพ์ชื่อให้สั้นลง หรือใช้ชื่อตามใบรับของ` };
+  const ql = q.toLowerCase().replace(/\s+/g, "");
+  const ascii = /^[a-z0-9 ]+$/i.test(q);
+  const score = (it: any) => {
+    const n = stripName(it.name).toLowerCase().replace(/\s+/g, ""), full = (it.name ?? "").toLowerCase();
+    const tier = n.startsWith(ql) || n.replace(/^(เนื้อปลา|ปลา|เนื้อ)/, "").startsWith(ql) ? 0 : ascii && new RegExp(`(^|[^a-z])${ql.replace(/[^a-z0-9]/g, "")}`).test(full) ? 1 : 2;
+    return tier * 1000 + (it.location === "none" && !it.auto_to ? 300 : 0) + n.length;
+  };
+  items.sort((a, b) => score(a) - score(b));
+  const total = items.length, top = items.slice(0, 6), codes = top.map((i) => i.code).join(",");
+  const [bal, fr]: any[][] = await Promise.all([
+    sb(`st_balance?select=code,qty,unit,location,open_date,par_min&code=in.(${codes})`),
+    sb(`st_front_stock?select=station,item_code,est_qty,count_date,count_qty,count_unit,factor,inflow&item_code=in.(${codes})`)]);
+  const lines = top.map((it) => {
+    const parts: string[] = [];
+    const b = bal.find((x) => x.code === it.code);
+    if (b && ["store", "bar"].includes(b.location) && !(it.auto_to && !+b.qty))
+      parts.push(`${LOC[b.location]}: ${b.open_date ? `${f(b.qty)} ${b.unit}` : "ยังไม่ได้ตั้งยอด"}${b.open_date && b.par_min != null && +b.qty <= +b.par_min ? ` ⚠️ต่ำกว่า Min ${f(b.par_min)}` : ""}`);
+    for (const x of fr.filter((y) => y.item_code === it.code)) {
+      if (!x.count_date) { parts.push(`${DEPT[x.station] ?? x.station}: ยังไม่เคยนับ`); continue; }
+      const cnt = x.count_unit && +x.factor !== 1 ? `${f(x.count_qty)} ${x.count_unit}` : `${f(x.count_qty)} ${it.unit}`;
+      parts.push(`${DEPT[x.station] ?? x.station}: ≈ ${f(x.est_qty ?? 0)} ${it.unit} (นับ ${dm(x.count_date)} = ${cnt}${+x.inflow ? ` + เข้ามาหลังนับ ${f(x.inflow)}` : ""})`);
+    }
+    return `• ${stripName(it.name)}\n  ${parts.length ? parts.join("\n  ") : "ไม่มียอดในระบบ"}`;
+  });
+  return { text: `📦 ${q}${total > 6 ? ` · เจอ ${total} รายการ แสดง 6 ตัวที่ตรงสุด` : ""}\n${lines.join("\n")}` };
+}
+
+async function handleText(t: string): Promise<string | Ans | null> {
   const m = t.trim().replace(/\s+/g, " ");
   if (/^(เมนู|help|\/help|คำสั่ง|บอท)$/i.test(m)) return HELP;
   let a: RegExpMatchArray | null;
-  if ((a = m.match(/^(สต๊อก|สต็อก|สต๊อค|stock) (.+)$/i))) {
-    const rows: any[] = await sb(`st_balance?select=name,unit,qty,location,open_date,par_min&name=ilike.*${encodeURIComponent(a[2])}*&limit=8`);
-    return rows.length ? `📦 ${a[2]}\n` + rows.map((r) => `• ${short(r.name)}\n  ${r.location === "front" ? "รับตรงหน้าบ้าน" : r.open_date ? f(r.qty) + " " + r.unit : "?"} (${LOC[r.location]})${r.par_min != null && +r.qty <= +r.par_min ? " ⚠️ต่ำกว่า Min " + f(r.par_min) : ""}`).join("\n") : "ไม่พบ " + a[2];
-  }
+  if ((a = m.match(STOCK_RE))) return await stockAnswer(a[1]);
+  if ((a = m.match(ASK_RE)) && !/^(ราคา|ยอดซื้อ)/.test(m)) return await stockAnswer(a[1]);
   if ((a = m.match(/^(ราคา|price) (.+)$/i))) {
     const rows: any[] = await rpc("st_bot_price", { q: a[2] });
     if (!rows.length) return "ไม่พบราคา " + a[2];
@@ -490,25 +564,34 @@ async function handleText(t: string): Promise<string | null> {
 async function loadSecrets() {
   const rows: { name: string; value: string }[] = await sb("st_secrets?select=name,value");
   const m = Object.fromEntries(rows.map((r) => [r.name, r.value]));
-  LINE_TOKEN = m.LINE_CHANNEL_ACCESS_TOKEN ?? ""; LINE_SECRET = m.LINE_CHANNEL_SECRET ?? ""; GEMINI = m.GEMINI_API_KEY ?? ""; MODEL = m.GEMINI_MODEL || "gemini-3.5-flash"; FORM_MODE = m.FORM_MODE || "manual";
+  LINE_TOKEN = m.LINE_CHANNEL_ACCESS_TOKEN ?? ""; LINE_SECRET = m.LINE_CHANNEL_SECRET ?? ""; GEMINI = m.GEMINI_API_KEY ?? ""; MODEL = m.GEMINI_MODEL || "gemini-3.5-flash"; FORM_MODE = m.FORM_MODE || "manual"; CRON = m.CRON_KEY ?? "";
 }
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("ok");
   await loadSecrets();
   const body = await req.text();
+  // admin test hook (cron key): {"mode":"stock","q":"นม"} → the reply text the bot would send
+  const ck = req.headers.get("x-cron-key");
+  if (ck && CRON && ck === CRON) {
+    const b = JSON.parse(body || "{}");
+    if (b.mode === "stock") return new Response(JSON.stringify(await stockAnswer(b.q ?? "")), { headers: { "Content-Type": "application/json" } });
+    if (b.mode === "text") return new Response(JSON.stringify(await handleText(b.q ?? "")), { headers: { "Content-Type": "application/json" } });
+    return new Response("mode?", { status: 400 });
+  }
   if (!(await verify(body, req.headers.get("x-line-signature")))) return new Response("bad signature", { status: 401 });
   const { events = [] } = JSON.parse(body);
   const work = (async () => {
     for (const ev of events) {
+      let gid: string | undefined, role = "";
       try {
-        const gid: string | undefined = ev.source?.groupId ?? ev.source?.roomId;
+        gid = ev.source?.groupId ?? ev.source?.roomId;
         if (ev.type === "join" && gid) { await groupInfo(gid); continue; } // stay silent; admin sets role on the web
         if (ev.type === "leave" && gid) { await sb(`st_groups?group_id=eq.${encodeURIComponent(gid)}`, { method: "PATCH", body: JSON.stringify({ left_at: new Date().toISOString() }) }); continue; }
         if (ev.type === "postback" && gid) { const g0 = await groupInfo(gid); if (g0.role === "internal" || g0.role === "summary") await handlePostback(ev, gid); continue; }
         if (ev.type !== "message") continue;
         if (!gid) { if (ev.message.type === "text") await reply(ev.replyToken, "บอทนี้ใช้งานในกลุ่ม LINE ของร้านเท่านั้นครับ"); continue; }
-        const g = await groupInfo(gid);
+        const g = await groupInfo(gid); role = g.role;
         if (ev.message.type === "text" && ev.message.text.trim() === "/id") { await reply(ev.replyToken, `group: ${gid}\nสถานะ: ${g.role}`); continue; }
         if (g.role === "supplier") {
           await sb("st_line_msgs", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ group_id: gid, user_id: ev.source.userId ?? null, msg_type: ev.message.type, text: ev.message.text ?? ev.message.fileName ?? null, message_id: ev.message.id }) });
@@ -530,10 +613,21 @@ Deno.serve(async (req) => {
           if (pt) { await reply(ev.replyToken, pt); continue; }
           if (await handleWaste(ev, gid, mt, ev.replyToken)) continue;
           const out = await handleText(ev.message.text);
-          if (out) await reply(ev.replyToken, out);
+          if (out) {
+            const a: Ans = typeof out === "string" ? { text: out } : out;
+            await replyM(ev.replyToken, gid, a);
+            await log({ group_id: gid, user_id: ev.source.userId ?? null, msg_type: "cmd", payload: { text: mt }, result: { reply: a.text.slice(0, 300) } });
+          }
         }
       } catch (e) {
-        await log({ msg_type: "error", payload: ev, result: { error: String(e) } });
+        await log({ group_id: gid ?? null, msg_type: "error", payload: ev, result: { error: String(e) } });
+        // internal groups: tell the sender instead of going silent
+        if (gid && ev.replyToken && (role === "internal" || role === "summary") && ev.type === "message") {
+          const t = ev.message?.type, txt = (ev.message?.text ?? "").trim();
+          const isCmd = t === "text" && (STOCK_RE.test(txt) || ASK_RE.test(txt) || /^(ราคา|price|ต้องสั่ง|ยอดซื้อ|เสีย|ของเสีย|ทิ้ง|ok|โอเค)/i.test(txt));
+          if (e instanceof AIBusy) await replyOrPush(ev.replyToken, gid, "⏳ ตอนนี้ระบบอ่านรูป/ไฟล์ (AI) คิวเต็ม อ่านไม่ทัน\nถ้าเป็นใบฟอร์ม รูปตาชั่ง หรือไฟล์ PO รบกวนส่งใหม่อีกครั้งใน 1–2 นาทีครับ");
+          else if (t === "image" || isPdf(ev.message) || isCmd) await replyOrPush(ev.replyToken, gid, "⚠️ บอทขัดข้องชั่วคราว รบกวนส่งใหม่อีกครั้งครับ");
+        }
       }
     }
   })();

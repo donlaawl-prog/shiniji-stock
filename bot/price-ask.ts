@@ -28,13 +28,19 @@ async function ask(groupId?: string) {
   const out: any[] = [];
   for (const g of gs) {
     if (!g.supplier) { out.push({ group: g.name, skipped: "ยังไม่ได้ใส่ชื่อซัพ" }); continue; }
-    const items: any[] = await rpc("st_supplier_items", { p_supplier: g.supplier });
-    if (!items.length) { out.push({ group: g.name, skipped: "ไม่มีใบรับใน 90 วัน" }); continue; }
-    const list = items.slice(0, 40).map((i, k) => `${k + 1}. ${short(i.name)} — ฿${f(i.price)}/${i.unit}`).join("\n");
-    const text = `สวัสดีครับ ร้านชินิจิขอเช็คราคาสัปดาห์นี้ครับ 🙏\nราคาล่าสุดที่เราสั่ง (ไม่รวม VAT):\n${list}${items.length > 40 ? `\n…และอีก ${items.length - 40} รายการ` : ""}\n\nถ้ามีตัวไหนราคาเปลี่ยน รบกวนแจ้ง "เลขข้อ + ราคาใหม่" ครับ\nถ้าเท่าเดิมทั้งหมด พิมพ์ "เท่าเดิม" ได้เลยครับ ขอบคุณครับ`;
+    const all: any[] = await rpc("st_supplier_items", { p_supplier: g.supplier });
+    // keep it short: only what we bought in the last 30 days, the 10 biggest by spend
+    const d30 = new Date(Date.now() + 7 * 3600e3 - 30 * 864e5).toISOString().slice(0, 10);
+    const mv: any[] = await sb(`st_moves?select=item_code,qty,unit_price,amount&kind=eq.gr&doc_date=gte.${d30}&vendor=ilike.*${encodeURIComponent(g.supplier)}*`);
+    const spend: Record<string, number> = {};
+    for (const m of mv) spend[m.item_code] = (spend[m.item_code] ?? 0) + Math.abs(+(m.amount ?? 0) || (+m.qty || 0) * (+m.unit_price || 0));
+    const items = all.filter((i) => spend[i.code] > 0).sort((a, b) => spend[b.code] - spend[a.code]).slice(0, 10);
+    if (!items.length) { out.push({ group: g.name, skipped: "ไม่มีของที่ซื้อใน 30 วัน" }); continue; }
+    const list = items.map((i, k) => `${k + 1}. ${short(i.name)} ฿${f(i.price)}/${i.unit}`).join("\n");
+    const text = `สวัสดีครับ ร้านชินิจิขอเช็คราคาสัปดาห์นี้ครับ 🙏 (ไม่รวม VAT)\n${list}\n\nตัวไหนราคาเปลี่ยน แจ้ง "เลขข้อ + ราคาใหม่" · ถ้าเท่าเดิมทั้งหมด พิมพ์ "เท่าเดิม" ได้เลยครับ`;
     await push(g.group_id, text);
-    await sb("st_price_asks", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ group_id: g.group_id, supplier: g.supplier, items: items.slice(0, 40) }) });
-    out.push({ group: g.name, asked: Math.min(items.length, 40) });
+    await sb("st_price_asks", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ group_id: g.group_id, supplier: g.supplier, items }) });
+    out.push({ group: g.name, asked: items.length, of: all.length });
   }
   return out;
 }
@@ -119,23 +125,33 @@ async function par(sendTo?: string, dowOverride?: number) {
   const nToday = Object.values(today).flat().length, nUrg = Object.values(urgent).flat().length;
   const bo: any[] = await rpc("st_backorders", {}).catch(() => []);
   const ex: any[] = await rpc("st_expiry_alerts", { p_days: 2 }).catch(() => []);
-  if (!nToday && !nUrg && !bo.length && !ex.length) return { note: "วันนี้ไม่มีของต้องสั่ง", sent_to: 0 };
-  const loc = (l: string) => (l === "bar" ? " [บาร์]" : "");
+  const must = (r: any) => r.red || r.extra;
+  const redToday = Object.values(today).flat().filter(must).length, redUrg = Object.values(urgent).flat().filter((r) => r.red).length;
+  if (!redToday && !redUrg && !bo.length && !ex.length) return { note: "วันนี้ไม่มีของต้องสั่ง (มีแค่ใกล้ Min)", sent_to: 0, yellow: nToday };
+  const ST: Record<string, string> = { service: "บริการ", hot: "ครัวร้อน", cold: "ครัวเย็น", bar: "บาร์" };
+  const loc = (l: string, st?: string) => (l === "bar" ? " [บาร์]" : l === "front" ? ` [หน้าบ้าน·${ST[st ?? ""] ?? st ?? ""} ยอดนับ]` : "");
   const qty = (r: any) => f(/^(kg|g|l|ml|กก|กรัม|ลิตร)/i.test(r.unit ?? "") ? r.order : Math.ceil(r.order));
-  const line = (r: any) => `${r.red ? "🔴" : r.extra ? "⚪" : "🟡"} ${(r.name ?? "").replace(/^\[\d+\]\s*/, "")}${loc(r.location)}\n   เหลือ ${f(r.qty)} ${r.unit} / Min ${f(r.min)} → สั่ง ${qty(r)} ${r.unit}`;
-  const blocksOf = (by: Record<string, any[]>, collapse: boolean) => Object.keys(by)
-    .sort((a, b) => by[b].filter((r) => r.red).length - by[a].filter((r) => r.red).length || by[b].length - by[a].length)
-    .map((v) => {
-      const red = by[v].filter((r) => r.red), yel = by[v].filter((r) => !r.red);
+  const line = (r: any) => `${r.red ? "🔴" : r.extra ? "⚪" : "🟡"} ${(r.name ?? "").replace(/^\[\d+\]\s*/, "")}${loc(r.location, r.station)}\n   เหลือ ${f(r.qty)} ${r.unit} / Min ${f(r.min)} → สั่ง ${qty(r)} ${r.unit}`;
+  // only lines that must be ordered (🔴 below Min, ⚪ rest of a "order together" set), capped; 🟡 near-Min only as a count
+  const blocksOf = (by: Record<string, any[]>, cap: number) => {
+    let left = cap, hidden = 0, yelOnly = 0; const out: string[] = [];
+    for (const v of Object.keys(by).sort((a, b) => by[b].filter(must).length - by[a].filter(must).length)) {
       const together = schedOf(v).mode === "when_low";
-      const ls = [...red.map(line), ...(together || !collapse || yel.length <= 5 ? yel.map(line) : [`🟡 อีก ${yel.length} รายการใกล้ถึง — ดูในเว็บ`])];
-      return `【${vshort(v)}】 ${by[v].length} รายการ${together ? " (สั่งพร้อมกันทั้งชุด)" : ""}\n${ls.join("\n")}`;
-    });
-  const parts: string[] = [`🛒 อย่าลืมสั่งของ (${DOW[dow]} ${d.getUTCDate()}/${d.getUTCMonth() + 1})\n📅 ถึงวันสั่ง ${Object.keys(today).length} ซัพ · ${nToday} รายการ${nUrg ? `\n⚠️ ด่วน (ยังไม่ถึงวันสั่ง) ${nUrg} รายการ` : ""}`];
-  parts.push(...blocksOf(today, true));
-  if (nUrg) { parts.push("━━━━━━━━━━\n⚠️ ด่วน — ยังไม่ถึงวันสั่งปกติ แต่เหลือน้อยมาก/หมด"); parts.push(...blocksOf(urgent, true)); }
-  if (ex.length) parts.push(`━━━━━━━━━━\n⏰ ใกล้หมดอายุ / เลยแล้ว (FIFO) ${ex.length} รายการ\n` + ex.slice(0, 25).map((x) => `• ${short(x.name)} เหลือ ${f(x.qty)} ${x.unit} · ${x.days_left < 0 ? `เลยมา ${-x.days_left} วัน` : x.days_left === 0 ? "หมดวันนี้" : `อีก ${x.days_left} วัน`} (รับ ${String(x.lot).slice(5)})`).join("\n"));
-  if (bo.length) { const D: Record<string, string> = { service: "บริการ", hot: "ครัวร้อน", cold: "ครัวเย็น", bar: "บาร์" }; parts.push(`━━━━━━━━━━\n⏳ ค้างจ่ายให้แผนก ${bo.length} รายการ\n` + bo.slice(0, 30).map((x) => `• ${D[x.dept] ?? x.dept}: ${short(x.name)} ${f(x.qty)} ${x.unit} (ตั้งแต่ ${String(x.since).slice(5)})`).join("\n")); }
+      const ms = by[v].filter(must).sort((a, b) => (+a.ratio || 0) - (+b.ratio || 0)), yel = by[v].filter((r) => !must(r)).length;
+      if (!ms.length) { yelOnly += yel; continue; }
+      const show = ms.slice(0, Math.max(left, 0)); left -= show.length; hidden += ms.length - show.length;
+      if (!show.length) continue;
+      out.push(`【${vshort(v)}】 สั่ง ${ms.length} รายการ${together ? " (สั่งพร้อมกันทั้งชุด)" : ""}${yel ? ` · 🟡ใกล้ Min อีก ${yel}` : ""}\n${show.map(line).join("\n")}`);
+    }
+    if (hidden) out.push(`…ยังมีของต้องสั่งอีก ${hidden} รายการ ดูในเว็บ (สต๊อก → ต่ำกว่า Par)`);
+    if (yelOnly) out.push(`🟡 ใกล้ถึง Min แต่ยังไม่ต้องสั่ง ${yelOnly} รายการ`);
+    return out;
+  };
+  const parts: string[] = [`🛒 ของต้องสั่งวันนี้ (${DOW[dow]} ${d.getUTCDate()}/${d.getUTCMonth() + 1})\n🔴 ต่ำกว่า Min ${redToday} รายการ${redUrg ? ` · ⚠️ ด่วน ${redUrg}` : ""}`];
+  if (redToday) parts.push(...blocksOf(today, 15)); else if (nToday) parts.push(`🟡 ใกล้ถึง Min ${nToday} รายการ (ยังไม่ต้องสั่ง)`);
+  if (redUrg) { parts.push("━━━━━━━━━━\n⚠️ ด่วน — ยังไม่ถึงวันสั่งปกติ แต่เหลือน้อยมาก/หมด"); parts.push(...blocksOf(urgent, 10)); }
+  if (ex.length) parts.push(`━━━━━━━━━━\n⏰ ใกล้หมดอายุ / เลยแล้ว (FIFO) ${ex.length} รายการ\n` + ex.slice(0, 10).map((x) => `• ${short(x.name)} เหลือ ${f(x.qty)} ${x.unit} · ${x.days_left < 0 ? `เลยมา ${-x.days_left} วัน` : x.days_left === 0 ? "หมดวันนี้" : `อีก ${x.days_left} วัน`} (รับ ${String(x.lot).slice(5)})`).join("\n"));
+  if (bo.length) { const D: Record<string, string> = { service: "บริการ", hot: "ครัวร้อน", cold: "ครัวเย็น", bar: "บาร์" }; parts.push(`━━━━━━━━━━\n⏳ ค้างจ่ายให้แผนก ${bo.length} รายการ\n` + bo.slice(0, 10).map((x) => `• ${D[x.dept] ?? x.dept}: ${short(x.name)} ${f(x.qty)} ${x.unit} (ตั้งแต่ ${String(x.since).slice(5)})`).join("\n")); }
   const msgs: string[] = []; let cur = "";
   for (const b of parts) { if (cur && (cur + "\n\n" + b).length > 4500) { msgs.push(cur); cur = b; } else cur = cur ? cur + "\n\n" + b : b; }
   cur += `\n\n🔗 ${APP}`; msgs.push(cur);
