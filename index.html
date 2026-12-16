@@ -102,7 +102,7 @@ const uBase=u=>uTH(u).replace(/\s*\(.*$/,'').trim();
 const WHOLE=/^(ตัว|ชิ้น|ซอง|ใบ|กระป๋อง|แผ่น|ขา|ม้วน|ลูก|กระดอง|ไม้|ฟอง|ก้อน)/;
 // one line telling staff exactly how to fill this row (app + paper)
 function cntHint(b,kind){const u=b.unit||'';
-  if(b.parts){const fr=b.parts.some(p=>/กะ/.test(p.u));return `✍️ กรอกแยกช่อง: ${b.parts.map(p=>p.u).join(' + ')}${fr?' · ช่อง "กะ" ใส่แค่ส่วนที่เหลือ เช่น ครึ่ง = 0.5':''}`}
+  if(b.parts){const fr=b.parts.some(p=>/\(กะ /.test(p.u));return `✍️ กรอกแยกช่อง: ${b.parts.map(p=>p.u).join(' + ')}${fr?' · ช่อง "กะ" ใส่แค่ส่วนที่เหลือ เช่น ครึ่ง = 0.5':''}`}
   if(/^ที่/.test(u))return `🔢 นับจำนวน "ที่" ที่แบ่งไว้${/\d/.test(u)?` (1 ที่ = ${u.replace(/^ที่\s*/,'')})`:''}`;
   if(isKg(b))return kind==='front'?'⚖️ ชั่ง: กิโลใส่ช่องแรก กรัมที่เหลือใส่ช่อง "เศษ กรัม" (เช่น 1 กก. 250 ก.)':'⚖️ ชั่งแล้วใส่เป็นกิโล มีทศนิยมได้ เช่น 1 กก. 250 ก. = 1.25';
   if(/^กรัม/.test(u))return '⚖️ ชั่งแล้วใส่เป็นกรัม';
@@ -442,7 +442,7 @@ function cntForm(kind,st){const groups=kind==='front'?formRows('front',st):formR
   <div class="row"><input id="cnDate" type="date" onchange="cntPrefill('${kind}','${st||''}')" value="${new Date(Date.now()+1*3600e3).toISOString().slice(0,10)}"><label style="flex:0;white-space:nowrap;font-size:13px"><input id="cnZero" type="checkbox" style="width:auto" ${two?'checked':''}> ช่องว่าง = 0</label></div>
   <table>${groups.map(([c,a])=>`<tr><th colspan=2 style="position:static;background:#f3efe6">${esc(c)}</th></tr>`+a.map(b=>`<tr><td style="width:24px;vertical-align:top" class="mute">${b.no}</td><td>
     <div class="cnNm">${esc(nm(b.name))}</div><div class="cnU">หน่วย: ${esc(uTH(b.unit))}${kind!=='front'?` <span class="mute" style="font-weight:400">· ระบบ ${b.open_date?f2(b.qty):'?'}</span>`:''}</div><div class="cnH">${esc(cntHint(b,kind))}</div>
-    <div class="cnRow">${b.parts?`<input type="hidden" class="cnQ" data-code="${b.code}" data-su="${esc(uTH(b.stock_unit||''))}" data-sys="">${b.parts.map(p=>`<label class="cnBox"><input class="qty cnX" data-code="${b.code}" data-f="${p.f}" data-t="${p.t||0}" data-fr="${/กะ/.test(p.u)?1:''}" oninput="cntParts('${b.code}');cntFr(this)" type="number" inputmode="decimal" step="any" min="0"><span>${esc(p.u)}${+p.t?` <small>(หักภาชนะ ${p.t}ก.)</small>`:''}</span></label>`).join('')}<div class="cnPs mute" data-code="${b.code}"></div>`
+    <div class="cnRow">${b.parts?`<input type="hidden" class="cnQ" data-code="${b.code}" data-su="${esc(uTH(b.stock_unit||''))}" data-sys="">${b.parts.map(p=>`<label class="cnBox"><input class="qty cnX" data-code="${b.code}" data-f="${p.f}" data-t="${p.t||0}" data-fr="${/\(กะ /.test(p.u)?1:''}" oninput="cntParts('${b.code}');cntFr(this)" type="number" inputmode="decimal" step="any" min="0"><span>${esc(p.u)}${+p.t?` <small>(หักภาชนะ ${p.t}ก.)</small>`:''}</span></label>`).join('')}<div class="cnPs mute" data-code="${b.code}"></div>`
       :`<label class="cnBox"><input class="qty cnQ" data-code="${b.code}" data-u="${esc(uBase(b.unit))}" data-w="${(kind==='store'&&!isKg(b)&&uBase(b.unit)!=='กก.')||/เต็มเท่านั้น/.test(b.unit)?1:''}" data-kg="${isKg(b)?1:''}" data-sys="${kind!=='front'&&b.open_date?(+b.qty||0):''}" oninput="cntChk(this)" type="number" inputmode="decimal" step="any" min="0"><span>${esc(isKg(b)?'กก.':uBase(b.unit))}</span></label>${kind==='front'&&isKg(b)?`<label class="cnBox"><input class="qty cnP" data-code="${b.code}" data-u="kg" type="number" inputmode="decimal" step="any" min="0"><span>เศษ กรัม</span></label>`:''}`}</div></td></tr>`).join('')).join('')}</table>
   <div style="position:sticky;bottom:-16px;background:#fff;padding:10px 0;border-top:1px solid var(--line)"><button class="btn" onclick="cntSave('${kind}','${st||''}')">บันทึกใบนับ</button></div>`);
   document.querySelectorAll('#modal .cnQ:not([type=hidden]),#modal .cnX,#modal .cnP').forEach((el,i,all)=>el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();all[i+1]?.focus()}}));cntPrefill(kind,st)}
@@ -450,7 +450,7 @@ function cntForm(kind,st){const groups=kind==='front'?formRows('front',st):formR
 let CNS={};
 // หลายช่องในบรรทัดเดียว (st_front_items.parts): ยอด = Σ ช่อง×f เป็นหน่วยสต๊อก
 // front stock in the kitchen's own count units (ที่ / แพ็ค / ตัว), with the system unit (กก.) as a second line
-function cuParts(p,q){if(!(p&&p.length>=2&&+p[0].f>0&&+p[1].f>0&&!/ชั่ง/.test(p[0].u)&&!(/^ที่/.test(p[0].u)&&/^ที่/.test(p[1].u))&&(+p[1].f<+p[0].f||/กะ/.test(p[1].u))))return null;
+function cuParts(p,q){if(!(p&&p.length>=2&&+p[0].f>0&&+p[1].f>0&&!/ชั่ง/.test(p[0].u)&&!(/^ที่/.test(p[0].u)&&/^ที่/.test(p[1].u))&&(+p[1].f<+p[0].f||/\(กะ /.test(p[1].u))))return null;
   const f0=+p[0].f,f1=+p[1].f,neg=q<0;q=Math.abs(q);let n=Math.floor(q/f0+1e-6),r=Math.round((q-n*f0)/f1*100)/100;if(r<0.01)r=0;
   const s2=/ชั่ง ก\./.test(p[1].u)?`${f2(Math.round(r))} ก. (${p[1].u.replace(/\s*ชั่ง ก\./,'').trim()})`:`${f2(r)} ${p[1].u.replace(/\s*\(.*\)\s*/,'').trim()}`;
   return (neg?'−':'')+([n?`${n} ${p[0].u}`:'',r?s2:''].filter(Boolean).join(' + ')||`0 ${p[0].u}`)}
