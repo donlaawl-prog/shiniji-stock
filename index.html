@@ -82,13 +82,14 @@ const SHEETS=[
 const UTHW={kg:'กก.',g:'ก.',bt:'ขวด',pack:'แพ็ค',can:'กระป๋อง',box:'กล่อง',bag:'ถุง',tray:'แผง',pc:'ชิ้น',pcs:'ชิ้น',each:'ชิ้น',gallon:'แกลลอน',keg:'ถัง',sack:'กระสอบ',carton:'ลัง',pail:'ถัง',l:'ลิตร',ml:'มล.',roll:'ม้วน',lt:'ลิตร',ltr:'ลิตร'};
 const uTH=u=>UTHW[(u||'').toLowerCase()]||u||'';
 const uBase=u=>uTH(u).replace(/\s*\(.*$/,'').trim();
-const WHOLE=/^(ตัว|ชิ้น|ซอง|ใบ|กระป๋อง|แผ่น|ขา|ม้วน|ลูก|กระดอง|ไม้|ฟอง)/;
+const WHOLE=/^(ตัว|ชิ้น|ซอง|ใบ|กระป๋อง|แผ่น|ขา|ม้วน|ลูก|กระดอง|ไม้|ฟอง|ก้อน)/;
 // one line telling staff exactly how to fill this row (app + paper)
 function cntHint(b,kind){const u=b.unit||'';
   if(b.parts){const fr=b.parts.some(p=>/กะ/.test(p.u));return `✍️ กรอกแยกช่อง: ${b.parts.map(p=>p.u).join(' + ')}${fr?' · ช่อง "กะ" ใส่แค่ส่วนที่เหลือ เช่น ครึ่ง = 0.5':''}`}
   if(/^ที่/.test(u))return `🔢 นับจำนวน "ที่" ที่แบ่งไว้${/\d/.test(u)?` (1 ที่ = ${u.replace(/^ที่\s*/,'')})`:''}`;
   if(isKg(b))return kind==='front'?'⚖️ ชั่ง: กิโลใส่ช่องแรก กรัมที่เหลือใส่ช่อง "เศษ กรัม" (เช่น 1 กก. 250 ก.)':'⚖️ ชั่งแล้วใส่เป็นกิโล มีทศนิยมได้ เช่น 1 กก. 250 ก. = 1.25';
   if(/^กรัม/.test(u))return '⚖️ ชั่งแล้วใส่เป็นกรัม';
+  if(/เต็มเท่านั้น/.test(u))return `🔢 นับ${uBase(u)}เต็ม · ใส่จำนวนเต็ม`;
   if(kind==='store'&&uBase(u)==='กก.')return '⚖️ ชั่งแล้วใส่เป็นกิโล มีทศนิยมได้ เช่น 1 กก. 250 ก. = 1.25';
   if(kind==='store')return `🔢 นับ${uBase(u)}เต็ม ใส่จำนวนเต็ม (สโตร์มีแต่ของเต็ม ไม่มีของเปิด)`;
   if(WHOLE.test(uTH(u)))return `🔢 นับเป็น${uBase(u)} · ใส่จำนวนเต็ม`;
@@ -425,7 +426,7 @@ function cntForm(kind,st){const groups=kind==='front'?formRows('front',st):formR
   <table>${groups.map(([c,a])=>`<tr><th colspan=2 style="position:static;background:#f3efe6">${esc(c)}</th></tr>`+a.map(b=>`<tr><td style="width:24px;vertical-align:top" class="mute">${b.no}</td><td>
     <div class="cnNm">${esc(nm(b.name))}</div><div class="cnU">หน่วย: ${esc(uTH(b.unit))}${kind!=='front'?` <span class="mute" style="font-weight:400">· ระบบ ${b.open_date?f2(b.qty):'?'}</span>`:''}</div><div class="cnH">${esc(cntHint(b,kind))}</div>
     <div class="cnRow">${b.parts?`<input type="hidden" class="cnQ" data-code="${b.code}" data-sys="">${b.parts.map(p=>`<label class="cnBox"><input class="qty cnX" data-code="${b.code}" data-f="${p.f}" data-t="${p.t||0}" data-fr="${/กะ/.test(p.u)?1:''}" oninput="cntParts('${b.code}');cntFr(this)" type="number" inputmode="decimal" step="any" min="0"><span>${esc(p.u)}${+p.t?` <small>(หักภาชนะ ${p.t}ก.)</small>`:''}</span></label>`).join('')}<div class="cnPs mute" data-code="${b.code}"></div>`
-      :`<label class="cnBox"><input class="qty cnQ" data-code="${b.code}" data-u="${esc(uBase(b.unit))}" data-w="${kind==='store'&&!isKg(b)&&uBase(b.unit)!=='กก.'?1:''}" data-sys="${kind!=='front'&&b.open_date?(+b.qty||0):''}" oninput="cntChk(this)" type="number" inputmode="decimal" step="any" min="0"><span>${esc(isKg(b)?'กก.':uBase(b.unit))}</span></label>${kind==='front'&&isKg(b)?`<label class="cnBox"><input class="qty cnP" data-code="${b.code}" data-u="kg" type="number" inputmode="decimal" step="any" min="0"><span>เศษ กรัม</span></label>`:''}`}</div></td></tr>`).join('')).join('')}</table>
+      :`<label class="cnBox"><input class="qty cnQ" data-code="${b.code}" data-u="${esc(uBase(b.unit))}" data-w="${(kind==='store'&&!isKg(b)&&uBase(b.unit)!=='กก.')||/เต็มเท่านั้น/.test(b.unit)?1:''}" data-sys="${kind!=='front'&&b.open_date?(+b.qty||0):''}" oninput="cntChk(this)" type="number" inputmode="decimal" step="any" min="0"><span>${esc(isKg(b)?'กก.':uBase(b.unit))}</span></label>${kind==='front'&&isKg(b)?`<label class="cnBox"><input class="qty cnP" data-code="${b.code}" data-u="kg" type="number" inputmode="decimal" step="any" min="0"><span>เศษ กรัม</span></label>`:''}`}</div></td></tr>`).join('')).join('')}</table>
   <div style="position:sticky;bottom:-16px;background:#fff;padding:10px 0;border-top:1px solid var(--line)"><button class="btn" onclick="cntSave('${kind}','${st||''}')">บันทึกใบนับ</button></div>`);
   document.querySelectorAll('#modal .cnQ:not([type=hidden]),#modal .cnX,#modal .cnP').forEach((el,i,all)=>el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();all[i+1]?.focus()}}));cntPrefill(kind,st)}
 // numbers already saved for this sheet/date are shown in the boxes; saving sends only new or changed rows (front saves merge, never wipe the sheet)
