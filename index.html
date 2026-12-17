@@ -593,8 +593,14 @@ function printForm(type,key){
 const canDN=()=>S.me&&(S.me.is_admin||S.me.can_issue||S.me.can_receive);
 const vsh=v=>(v||'ไม่ทราบชื่อร้าน').replace(/บริษัท|จำกัด|\(มหาชน\)|ห้างหุ้นส่วน/g,'').trim();
 const nmBase=t=>(t||'').replace(/^\[\d+\]\s*/,'').replace(/\s*\((?![^)]*\d+\s*ตัว)[^)]*\)/g,'').trim()||t;
-let NMDUP=null;const nm=t=>{if(!NMDUP){const c={};(S.bal||[]).forEach(b=>{const k=nmBase(b.name);c[k]=(c[k]||0)+1});NMDUP=new Set(Object.keys(c).filter(k=>c[k]>1))}
-  const b=nmBase(t);if(!NMDUP.has(b))return b;const ex=[...(t||'').matchAll(/\(([^)]*)\)/g)].map(m=>m[1]).filter(x=>!/^\d|kg|g\/|pack|pcs|ml|ลิตร|กรัม|กก/i.test(x)&&!/[A-Za-z]{3,}.*(Fz|Fresh)\.?$/.test(x));return b+(ex.length?' · '+ex[ex.length-1]:'')};
+let NMDUP=null;const nmP=s=>[...(s||'').matchAll(/\(([^)]*)\)/g)].map(m=>m[1].trim());
+const nm=t=>{if(!NMDUP){const c={};(S.bal||[]).forEach(b=>{const k=nmBase(b.name);(c[k]=c[k]||new Set()).add(b.name)});NMDUP=new Map(Object.entries(c).filter(([k,v])=>v.size>1).map(([k,v])=>[k,[...v]]))}
+  const b=nmBase(t),g=NMDUP.get(b);if(!g)return b;
+  // show the part that tells same-name items apart: a different size first (350มล vs 500มล), else a brand/descriptor
+  const oth=g.filter(x=>x!==t).map(nmP),uq=nmP(t).filter(p=>oth.every(o=>!o.includes(p))),num=s=>(s.match(/^\d+(\.\d+)?/)||[''])[0];
+  const sz=uq.filter(p=>/^\d/.test(p)&&oth.every(o=>!o.some(q=>/^\d/.test(q)&&num(q)===num(p))));
+  const pref=uq.filter(x=>!/^\d|kg|g\/|pack|pcs|ml|ลิตร|กรัม|กก/i.test(x)&&!/[A-Za-z]{3,}.*(Fz|Fresh)\.?$/.test(x));
+  const pick=sz.length?sz[0]:pref.length?pref[pref.length-1]:uq[0];return b+(pick?' · '+pick:'')};
 const thm=ym=>{if(!ym)return'';const [y,mo]=ym.split('-');return ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'][+mo-1]+' '+String(+y+543).slice(2)};
 const thd=d=>{if(!d)return'';const t=new Date(d+'T00:00:00');return t.getDate()+' '+['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'][t.getMonth()]};
 function dnCard(){return canDN()?`<div class="card noprint dncard"><h2>📥 ใบส่งของ</h2><p class="mute" style="margin:-4px 0 10px">ของมาถึง → สแกนใบส่งของ → เลือกปุ่ม (เลือกหลายใบพร้อมกันได้)</p>
