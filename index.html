@@ -43,9 +43,9 @@ tr.click{cursor:pointer}tr.click:hover{background:#faf8f3}
 .bigq{width:100%;margin-top:10px;padding:12px 14px;font-size:16px;border:1px solid var(--line);border-radius:11px;font-family:inherit}
 .hscroll{flex-wrap:nowrap;overflow-x:auto;margin-top:10px;padding-bottom:4px;-webkit-overflow-scrolling:touch}.hscroll .chip{flex:0 0 auto;white-space:nowrap}.lowchip.on{background:var(--acc);border-color:var(--acc);color:#fff}
 .ghd{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#f3efe6;border-radius:9px;padding:9px 12px;margin:14px 0 2px;font-weight:700;cursor:pointer;user-select:none}.ghd:first-child{margin-top:4px}
-.cnBan{background:#e8f1fb;border:1px solid #b9d3ee;border-radius:10px;padding:8px 10px;font-size:13px;margin:0 0 8px;line-height:1.45}
+.cnBan{background:#e8f1fb;border:1px solid #b9d3ee;border-radius:10px;padding:7px 10px;font-size:13px;margin:0 0 8px;line-height:1.6}
 .cnU{font-weight:700;color:#1d4f91;font-size:13px;margin-top:2px}.cnH{font-size:12px;color:#1d4f91;line-height:1.3}
-.cnNm{font-weight:600}.cnRow{display:flex;flex-wrap:wrap;gap:6px 12px;margin:6px 0 2px;align-items:center}.cnOut{flex:0 0 auto;width:auto;padding:4px 10px;font-size:13px;border:1px solid var(--line);border-radius:14px;background:#fff;color:#8a2b2b}.cnOut.on{background:#8a2b2b;color:#fff;border-color:#8a2b2b}.cnBox{display:flex;align-items:center;gap:6px;margin:0}.cnBox input{width:92px}.cnBox span{font-size:12.5px;font-weight:700;color:#1d4f91;max-width:190px;line-height:1.2}.cnPs{width:100%;text-align:left}
+.cnNm{font-weight:600}.cnTop{display:flex;align-items:center;gap:8px}.cnTop .cnNm{flex:1;line-height:1.3}.cnSys{font-weight:400;font-size:12px;color:#999;white-space:nowrap}.cnNo{width:22px;vertical-align:top;color:#aaa;font-size:12px;padding-top:13px!important}.cnRow{display:flex;flex-wrap:wrap;gap:6px 14px;margin:6px 0 2px;align-items:center}.cnOut{flex:0 0 auto;width:auto;padding:5px 10px;font-size:12.5px;border:1px solid #e3c9c9;border-radius:14px;background:#fff;color:#8a2b2b;white-space:nowrap}.cnBar{position:sticky;bottom:-16px;background:#fff;padding:10px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:10px}.cnBar .btn{flex:0 0 auto;width:auto;padding-left:22px;padding-right:22px}.cnProg{flex:1;font-size:13px;color:#555}.cnProg b{color:#1a7f37}.cnProg .left{color:#b54708}.cnOut.on{background:#8a2b2b;color:#fff;border-color:#8a2b2b}.cnBox{display:flex;align-items:center;gap:6px;margin:0}.cnBox input{width:84px}.cnBox span{font-size:13px;font-weight:700;color:#1d4f91;max-width:170px;line-height:1.2}.cnPs{width:100%;text-align:left}
 .cnPt{display:flex;align-items:center;gap:6px;justify-content:flex-end;margin:2px 0}.cnPt span{font-size:12px;white-space:nowrap;min-width:64px;text-align:left}.cnPs{font-size:11px;text-align:right}
 .srow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--line)}.srow:last-of-type{border-bottom:0}.sn{flex:1;min-width:0;line-height:1.35}.sn .mute{font-size:12px;margin-top:2px}.sq{white-space:nowrap;text-align:right;font-size:16px}
 .vgrp{margin-top:8px}.vname{font-size:12px;color:#888;font-weight:600;margin:6px 0 2px}.lrow{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px dashed var(--line)}.lrow .n{white-space:nowrap}.card.adm{background:#f6f4ef;border-style:dashed}
@@ -101,16 +101,15 @@ const uTH=u=>UTHW[(u||'').toLowerCase()]||u||'';
 const uBase=u=>uTH(u).replace(/\s*\(.*$/,'').trim();
 const WHOLE=/^(ตัว|ชิ้น|ซอง|ใบ|กระป๋อง|แผ่น|ขา|ม้วน|ลูก|กระดอง|ไม้|ฟอง|ก้อน)/;
 // one line telling staff exactly how to fill this row (app + paper)
-function cntHint(b,kind){const u=b.unit||'';
-  if(b.parts){const fr=b.parts.some(p=>/\(กะ /.test(p.u));return `✍️ กรอกแยกช่อง: ${b.parts.map(p=>p.u).join(' + ')}${fr?' · ช่อง "กะ" ใส่แค่ส่วนที่เหลือ เช่น ครึ่ง = 0.5':''}`}
-  if(/^ที่/.test(u))return `🔢 นับจำนวน "ที่" ที่แบ่งไว้${/\d/.test(u)?` (1 ที่ = ${u.replace(/^ที่\s*/,'')})`:''}`;
-  if(isKg(b))return kind==='front'?'⚖️ ชั่ง: กิโลใส่ช่องแรก กรัมที่เหลือใส่ช่อง "เศษ กรัม" (เช่น 1 กก. 250 ก.)':'⚖️ ชั่งแล้วใส่เป็นกิโล มีทศนิยมได้ เช่น 1 กก. 250 ก. = 1.25';
-  if(/^กรัม/.test(u))return '⚖️ ชั่งแล้วใส่เป็นกรัม';
-  if(/เต็มเท่านั้น/.test(u))return `🔢 นับ${uBase(u)}เต็ม · ใส่จำนวนเต็ม`;
-  if(kind==='store'&&uBase(u)==='กก.')return '⚖️ ชั่งแล้วใส่เป็นกิโล มีทศนิยมได้ เช่น 1 กก. 250 ก. = 1.25';
-  if(kind==='store')return `🔢 นับ${uBase(u)}เต็ม ใส่จำนวนเต็ม (สโตร์มีแต่ของเต็ม ไม่มีของเปิด)`;
-  if(WHOLE.test(uTH(u)))return `🔢 นับเป็น${uBase(u)} · ใส่จำนวนเต็ม`;
-  const ub=uBase(u);return `✍️ นับเป็น${ub} · อันที่เปิดแล้วใส่ทศนิยม เช่น 2 ${ub} กับอีกครึ่ง = 2.5 (ไม่ใช่ 2.1)`}
+// split "หน่วย · หมายเหตุ" only at a top-level · (not one inside brackets)
+const topSplit=s=>{s=s||'';let d=0;for(let i=0;i<s.length;i++){const c=s[i];if(c==='(')d++;else if(c===')')d--;else if(c==='·'&&!d)return [s.slice(0,i).trim(),s.slice(i+1).trim()]}return [s.trim(),'']};
+// box label for staff: drop internal maths like "(×1.72 = เทียบปลาทั้งตัว)"
+const ptLbl=u=>(u||'').replace(/\s*\([^()]*×[^()]*\)/g,'').trim();
+// one short line under the name, only when the boxes alone don't say it
+function cntTip(b){const u=uTH(b.unit||''),x=[],t=topSplit(u)[1];if(t)x.push(t);
+  if(/^ที่/.test(u)&&/\d/.test(u))x.push(`1 ที่ = ${topSplit(u)[0].replace(/^ที่\s*/,'')}`);
+  if(b.parts&&b.parts.some(p=>/\(กะ /.test(p.u)))x.push('ช่อง "กะ" ใส่แค่ส่วนที่เหลือ เช่น ครึ่ง = 0.5');
+  return x.join(' · ')}
 const inStore=b=>!(b.auto_to&&!+b.qty);
 const grpKey=b=>b.count_grp||(b.category?catTH(b.category):'')||'อื่นๆ';
 // หมวดสต็อก (ภาษาไทย เรียงตามประเภทของ) — บาร์ใช้หมวดตามใบนับบาร์ (count_grp)
@@ -437,15 +436,20 @@ setInterval(()=>{if(S.page==='req'&&!$('modal').classList.contains('on'))rReq(tr
 function cntForm(kind,st){const groups=kind==='front'?formRows('front',st):formRows('count',kind);const two=kind==='front'&&groups.some(([c,a])=>a.some(isKg));
   const title=kind==='front'?`ใบนับหน้าบ้าน · ${DEPT[st]}`:`ใบนับ ${LOC[kind]}`;
   openM(`<div class="row"><h2 style="flex:5">✍️ ${title}</h2><button class="btn sec" style="flex:0" onclick="closeM()">✕</button></div>
-  <div class="cnBan">${kind==='store'?'📌 <b>สโตร์หลังบ้านนับเฉพาะของเต็ม</b> · ใส่จำนวนเต็มตามหน่วยข้างช่อง (แพ็ค · ถุง · ขวด · กล่อง) · ไม่ต้องกะของเปิด · ของที่ชั่งเป็นกิโลใส่ทศนิยมได้ เช่น 1.25 · <b>ของหมด กดปุ่ม "หมด (ใส่ 0)"</b> (ทุกช่องของตัวนั้นจะเป็น 0)</div>':`📌 <b>ก่อนกรอก</b> ดูบรรทัดสีน้ำเงินใต้ชื่อของทุกตัว · หน่วยอยู่ข้างช่องกรอก · ของที่มี 2–3 ช่องให้กรอกแยกช่อง · ของที่เปิดแล้วใส่ทศนิยม เช่น ครึ่ง = 0.5 (<b>2.1 ไม่ได้แปลว่า 2 แพ็คกับ 1 ชิ้น</b>) · <b>ของหมด กดปุ่ม "หมด (ใส่ 0)"</b> (ทุกช่องของตัวนั้นจะเป็น 0 · ไม่ต้องใส่ขีด)</div>`}
+  <div class="cnBan">${kind==='store'?'<b>วิธีกรอก</b><br>① นับเฉพาะของเต็ม ใส่ตามหน่วยข้างช่อง<br>② ของชั่ง ใส่เป็นกิโล เช่น 1 กก. 250 ก. = 1.25<br>③ ของหมด กด <b>หมด (ใส่ 0)</b>':'<b>วิธีกรอก</b><br>① ใส่ตัวเลขตามหน่วยข้างช่อง<br>② ของที่เปิดแล้วใส่ทศนิยม เช่น ครึ่ง = 0.5<br>③ ของหมด กด <b>หมด (ใส่ 0)</b>'}</div>
   <div id="cnHave" class="mute" style="font-size:13px;margin:-4px 0 6px"></div>
-  <div class="row"><input id="cnDate" type="date" onchange="cntPrefill('${kind}','${st||''}')" value="${new Date(Date.now()+1*3600e3).toISOString().slice(0,10)}"><label style="flex:0;white-space:nowrap;font-size:13px"><input id="cnZero" type="checkbox" style="width:auto" ${two?'checked':''}> ช่องว่าง = 0</label></div>
-  <table>${groups.map(([c,a])=>`<tr><th colspan=2 style="position:static;background:#f3efe6">${esc(c)}</th></tr>`+a.map(b=>`<tr><td style="width:24px;vertical-align:top" class="mute">${b.no}</td><td>
-    <div class="cnNm">${esc(nm(b.name))}</div><div class="cnU">หน่วย: ${esc(uTH(b.unit))}${kind!=='front'?` <span class="mute" style="font-weight:400">· ระบบ ${b.open_date?f2(b.qty):'?'}</span>`:''}</div><div class="cnH">${esc(cntHint(b,kind))}</div>
-    <div class="cnRow">${b.parts?`<input type="hidden" class="cnQ" data-code="${b.code}" data-su="${esc(uTH(b.stock_unit||''))}" data-sys="">${b.parts.map(p=>`<label class="cnBox"><input class="qty cnX" data-code="${b.code}" data-f="${p.f}" data-t="${p.t||0}" data-fr="${/\(กะ /.test(p.u)?1:''}" oninput="cntParts('${b.code}');cntFr(this)" type="number" inputmode="decimal" step="any" min="0"><span>${esc(p.u)}${+p.t?` <small>(หักภาชนะ ${p.t}ก.)</small>`:''}</span></label>`).join('')}<div class="cnPs mute" data-code="${b.code}"></div><button type="button" class="cnOut" onclick="cntOut('${b.code}',this)">หมด (ใส่ 0)</button>`
-      :`<label class="cnBox"><input class="qty cnQ" data-code="${b.code}" data-u="${esc(uBase(b.unit))}" data-w="${(kind==='store'&&!isKg(b)&&uBase(b.unit)!=='กก.')||/เต็มเท่านั้น/.test(b.unit)?1:''}" data-kg="${isKg(b)?1:''}" data-sys="${kind!=='front'&&b.open_date?(+b.qty||0):''}" oninput="cntChk(this)" type="number" inputmode="decimal" step="any" min="0"><span>${esc(isKg(b)?'กก.':uBase(b.unit))}</span></label>${kind==='front'&&isKg(b)?`<label class="cnBox"><input class="qty cnP" data-code="${b.code}" data-u="kg" type="number" inputmode="decimal" step="any" min="0"><span>เศษ กรัม</span></label>`:''}<button type="button" class="cnOut" onclick="cntOut('${b.code}',this)">หมด (ใส่ 0)</button>`}</div></td></tr>`).join('')).join('')}</table>
-  <div style="position:sticky;bottom:-16px;background:#fff;padding:10px 0;border-top:1px solid var(--line)"><button class="btn" onclick="cntSave('${kind}','${st||''}')">บันทึกใบนับ</button></div>`);
+  <input id="cnDate" type="date" onchange="cntPrefill('${kind}','${st||''}')" value="${new Date(Date.now()+1*3600e3).toISOString().slice(0,10)}">
+  <table>${groups.map(([c,a])=>`<tr><th colspan=2 style="position:static;background:#f3efe6">${esc(c)}</th></tr>`+a.map(b=>{const tip=cntTip(b);return `<tr><td class="cnNo">${b.no}</td><td>
+    <div class="cnTop"><div class="cnNm">${esc(nm(b.name))}${kind!=='front'?` <span class="cnSys">ระบบ ${b.open_date?f2(b.qty):'?'}</span>`:''}</div><button type="button" class="cnOut" data-code="${b.code}" onclick="cntOut('${b.code}',this)">หมด (ใส่ 0)</button></div>${tip?`<div class="cnH">${esc(tip)}</div>`:''}
+    <div class="cnRow">${b.parts?`<input type="hidden" class="cnQ" data-code="${b.code}" data-su="${esc(uTH(b.stock_unit||''))}" data-sys="">${b.parts.map(p=>`<label class="cnBox"><input class="qty cnX" data-code="${b.code}" data-f="${p.f}" data-t="${p.t||0}" data-fr="${/\(กะ /.test(p.u)?1:''}" oninput="cntParts('${b.code}');cntFr(this)" type="number" inputmode="decimal" step="any" min="0"><span>${esc(ptLbl(p.u))}${+p.t?` <small>(หักภาชนะ ${p.t}ก.)</small>`:''}</span></label>`).join('')}<div class="cnPs mute" data-code="${b.code}" style="width:100%;font-size:12px"></div>`
+      :`<label class="cnBox"><input class="qty cnQ" data-code="${b.code}" data-u="${esc(uBase(b.unit))}" data-w="${(kind==='store'&&!isKg(b)&&uBase(b.unit)!=='กก.')||/เต็มเท่านั้น/.test(b.unit)?1:''}" data-kg="${isKg(b)?1:''}" data-sys="${kind!=='front'&&b.open_date?(+b.qty||0):''}" oninput="cntChk(this)" type="number" inputmode="decimal" step="any" min="0"><span>${esc(isKg(b)?'กก.':topSplit(uTH(b.unit))[0])}</span></label>${kind==='front'&&isKg(b)?`<label class="cnBox"><input class="qty cnP" data-code="${b.code}" data-u="kg" type="number" inputmode="decimal" step="any" min="0"><span>เศษ กรัม</span></label>`:''}`}</div></td></tr>`}).join('')).join('')}</table>
+  <div class="cnBar"><div id="cnProg" class="cnProg"></div><button class="btn" onclick="cntSave('${kind}','${st||''}')">บันทึกใบนับ</button></div>`);
+  $('sheet').oninput=cntProg;
   document.querySelectorAll('#modal .cnQ:not([type=hidden]),#modal .cnX,#modal .cnP').forEach((el,i,all)=>el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();all[i+1]?.focus()}}));cntPrefill(kind,st)}
+// how many rows have a number (0 counts) — blank rows are not saved
+function cntProg(){const el=$('cnProg');if(!el)return {n:0,t:0};const cs=[...document.querySelectorAll('#modal .cnOut')].map(b=>b.dataset.code);
+  const n=cs.filter(c=>[...document.querySelectorAll(`#modal .cnX[data-code="${c}"],#modal .cnQ[data-code="${c}"]:not([type=hidden]),#modal .cnP[data-code="${c}"]`)].some(x=>x.value!=='')).length,t=cs.length;
+  el.innerHTML=n>=t?`<b>✓ กรอกครบ ${t} รายการ</b>`:`กรอกแล้ว <b>${n}</b>/${t} · <span class="left">ยังว่าง ${t-n}</span>`;return {n,t}}
 // "หมด" = ของหมด: ใส่ 0 ทุกช่องของบรรทัดนั้น (กดซ้ำ = ล้าง)
 function cntOut(code,btn){const on=!btn.classList.contains('on');btn.classList.toggle('on',on);
   document.querySelectorAll(`#modal .cnX[data-code="${code}"],#modal .cnQ[data-code="${code}"]:not([type=hidden]),#modal .cnP[data-code="${code}"]`).forEach(el=>{el.value=on?'0':'';el.dispatchEvent(new Event('input',{bubbles:true}))})}
@@ -471,7 +475,7 @@ const estHtml=x=>{if(x.est_qty==null)return '<span class="mute">—</span>';cons
 function cntParts(code){const xs=[...document.querySelectorAll(`#modal .cnX[data-code="${code}"]`)];const h=document.querySelector(`#modal .cnQ[data-code="${code}"]`);const ps=document.querySelector(`#modal .cnPs[data-code="${code}"]`);
   const any=xs.some(x=>x.value!=='');const sum=xs.reduce((a,x)=>a+(x.value===''?0:Math.max(0,(+x.value||0)-(+x.dataset.t||0)))*(+x.dataset.f),0);const o=CNS[code];
   h.value=any?String(Math.round(sum*10000)/10000):(o?o.qty:'');
-  if(ps)ps.textContent=any?`รวม ${f2(sum)}${h.dataset.su?' '+h.dataset.su+' (หน่วยในระบบ)':''}`:(o?`บันทึกไว้แล้ว ${f2(o.qty)} — กรอกใหม่ทุกช่องถ้าจะแก้`:'')}
+  if(ps)ps.textContent=any?'':(o?'บันทึกไว้แล้ว · จะแก้ ให้กรอกใหม่ทุกช่อง':'')}
 // live check while typing (store/bar): red = far above the system (missing decimal / wrong unit), amber = more than the system with no receipt
 function cntWarn(el,msg,bg){let h=el.closest('td').querySelector('.cnW');el.style.background=bg||(CNS[el.dataset.code]?'#eef6ea':'');if(!msg){if(h)h.remove();return}if(!h){h=document.createElement('div');h.className='cnW';h.style.cssText='font-size:11px;line-height:1.2;color:#b42318';el.closest('td').appendChild(h)}h.textContent=msg}
 function cntFr(el){const v=+el.value;cntWarn(el,el.dataset.fr&&el.value!==''&&v>=1?'⚠️ ช่องนี้ใส่แค่ส่วนที่เปิดแล้ว (น้อยกว่า 1) เช่น ครึ่ง = 0.5 · ของเต็มใส่ช่องแรก':'',el.dataset.fr&&v>=1?'#fde2e2':'')}
@@ -486,11 +490,11 @@ function cntChk(el){const sys=el.dataset.sys,u=el.dataset.u||'';
   if(!msg){if(h)h.remove();return}
   if(!h){h=document.createElement('div');h.className='cnW';h.style.cssText='font-size:11px;line-height:1.2;color:#b42318;max-width:140px';el.closest('td').appendChild(h)}h.textContent=msg}
 async function cntPrefill(kind,st){CNS={};const box=$('cnHave');document.querySelectorAll('#modal .cnQ,#modal .cnP,#modal .cnX').forEach(el=>{el.value='';el.style.background=''});document.querySelectorAll('#modal .cnPs').forEach(el=>el.textContent='');if(box)box.textContent='';
-  let L=[];try{L=await rpc('st_count_get',{p_kind:kind,p_date:$('cnDate').value,p_station:st||null})||[]}catch(e){return}
+  let L=[];try{L=await rpc('st_count_get',{p_kind:kind,p_date:$('cnDate').value,p_station:st||null})||[]}catch(e){cntProg();return}
   let n=0;L.forEach(r=>{const q=document.querySelector(`#modal .cnQ[data-code="${r.code}"]`);if(!q)return;CNS[r.code]={qty:+r.qty,partial:+(r.partial||0),detail:r.detail||null};q.value=+r.qty;q.style.background='#eef6ea';if(Array.isArray(r.detail))document.querySelectorAll(`#modal .cnX[data-code="${r.code}"]`).forEach((x,i)=>{if(r.detail[i]!=null){x.value=r.detail[i];x.style.background='#eef6ea'}});if(q.type==='hidden')cntParts(r.code);
     const p=document.querySelector(`#modal .cnP[data-code="${r.code}"]`);if(p&&+r.partial){p.value=Math.round(r.partial*1000);p.style.background='#eef6ea'}n++});
-  if(box&&n){const w=L.map(r=>r.by).filter((v,i,a)=>v&&a.indexOf(v)===i).join(', ');box.innerHTML=`🟩 วันนี้บันทึกไว้แล้ว <b>${n}</b> รายการ${w?' โดย '+esc(w):''} — กรอกต่อ/แก้เฉพาะช่องได้เลย ของเดิมไม่หาย`}}
-async function cntSave(kind,st){const zero=$('cnZero').checked;const rows=[],miss=[];
+  if(box&&n){const w=L.map(r=>r.by).filter((v,i,a)=>v&&a.indexOf(v)===i).join(', ');box.innerHTML=`🟩 วันนี้บันทึกไว้แล้ว <b>${n}</b> รายการ${w?' โดย '+esc(w):''} — กรอกต่อ/แก้เฉพาะช่องได้เลย ของเดิมไม่หาย`}cntProg()}
+async function cntSave(kind,st){const zero=false;const rows=[],miss=[];const pg=cntProg(),blank=pg.t-pg.n;
   document.querySelectorAll('#modal .cnQ').forEach(el=>{const p=document.querySelector(`#modal .cnP[data-code="${el.dataset.code}"]`);let part=p&&p.value!==''?+p.value:0;if(part&&p.dataset.u!=='kg')part=0;else if(part)part=part/1000;
     const o=CNS[el.dataset.code];
     if(el.value==='' && !part){if(zero&&!o)rows.push({code:el.dataset.code,qty:0});return}
@@ -502,7 +506,7 @@ async function cntSave(kind,st){const zero=$('cnZero').checked;const rows=[],mis
   // 15 ธ.ค.: บาร์กรอก 895 แทน 0.895 ถัง → มูลค่าสโตร์บาร์พุ่ง 4 ล้าน · เตือนตัวเลขที่สูงกว่าระบบมาก (ลืมจุด/ผิดหน่วย)
   if(kind!=='front'){const odd=rows.map(r=>{const b=S.bal.find(x=>x.code===r.code&&x.location===kind);const sys=b?+b.qty||0:0;
       return (sys>0?(r.qty>=sys*5&&r.qty-sys>=1):r.qty>=50)?`• ${nm(b?b.name:r.code)}: กรอก ${r.qty} ${b?b.unit:''} (ระบบ ${f2(sys)})`:null}).filter(Boolean);
-    if(odd.length&&!confirm(`⚠️ ตัวเลขสูงกว่าระบบมาก ${odd.length} รายการ — เช็คจุดทศนิยม/หน่วยก่อน\n\n${odd.slice(0,12).join('\n')}${odd.length>12?'\n…':''}\n\nถูกแล้วกด OK · จะแก้กด Cancel`))return}if(!confirm(`บันทึก ${rows.length} รายการ วันที่ ${$('cnDate').value} ?${Object.keys(CNS).length?'\n(รายการที่บันทึกไว้ก่อนหน้ายังอยู่ครบ)':''}`))return;
+    if(odd.length&&!confirm(`⚠️ ตัวเลขสูงกว่าระบบมาก ${odd.length} รายการ — เช็คจุดทศนิยม/หน่วยก่อน\n\n${odd.slice(0,12).join('\n')}${odd.length>12?'\n…':''}\n\nถูกแล้วกด OK · จะแก้กด Cancel`))return}if(!confirm(`บันทึก ${rows.length} รายการ วันที่ ${$('cnDate').value} ?${blank>0?`\n\n⚠️ ยังว่าง ${blank} รายการ — ช่องว่างจะไม่ถูกบันทึก\nของหมด ให้กด "หมด (ใส่ 0)"`:''}${Object.keys(CNS).length?'\n(รายการที่บันทึกไว้ก่อนหน้ายังอยู่ครบ)':''}`))return;
   try{const r=await rpc('st_save_count',{p_kind:kind,p_date:$('cnDate').value,p_rows:rows,p_station:st||null});closeM();await load();
     const d=r.diffs||[];openM(`<div class="row"><h2 style="flex:5">✅ บันทึกแล้ว ${r.saved} รายการ${r.total&&r.total!==r.saved?` · ทั้งใบมี ${r.total}`:''}</h2><button class="btn sec" style="flex:0" onclick="closeM()">✕</button></div>${kind==='front'?(d.length?`<h3>⚠️ น่าสงสัย (ยอดเพิ่มทั้งที่ไม่มีของเข้า)</h3><table>${d.map(x=>`<tr><td>${esc(x.name)}</td><td class="n">+${f2(-x.used)} ${esc(x.unit)}</td></tr>`).join('')}</table>`:'<p>ไม่พบจุดผิดปกติ</p>'):(d.length?`<h3>ปรับยอดตามที่นับ ${d.length} รายการ</h3><table><tr><th>รายการ</th><th class="n">ระบบ</th><th class="n">นับได้</th></tr>${d.map(x=>`<tr><td>${esc(x.name)}</td><td class="n">${f2(x.sys)}</td><td class="n">${f2(x.cnt)} ${esc(x.unit)}</td></tr>`).join('')}</table>`:'<p>ยอดตรงกับระบบทั้งหมด</p>')}`)}catch(e){toast(e.message)}}
 
@@ -574,7 +578,7 @@ function printForm(type,key){
   const title=type==='front'?`ใบนับหน้าบ้าน · ${DEPT[key]} (นับทุกคืน)`:type==='req'?`ใบเบิก สโตร์หลังบ้าน · ฝ่าย${DEPT[key]}`:`ใบนับ ${LOC[key]}`;
   const fid=(type==='req'?'REQ-':type==='front'?'FRT-':'CNT-')+key.toUpperCase();const two=type==='front'&&rows.some(isKg);
   let n=0;const g={};rows.forEach(b=>{const k=grpKey(b);(g[k]=g[k]||[]).push(b)});
-  const body=Object.entries(g).map(([c,a])=>`<tr class="cat"><td colspan=${two?6:5}>${esc(c)}</td></tr>`+a.map(b=>`<tr><td class="no">${++n}</td><td class="cc">${b.code}</td><td>${esc(nm(b.name))}</td><td class="u">${esc(uTH(b.unit))}${type!=='req'&&!b.parts?`<div class="ph">${esc(cntHint(b,type==='count'?key:type).replace(/^\S+\s/,''))}</div>`:''}</td><td class="box">${b.parts?b.parts.map(p=>`<div class="pt">${esc(p.u)}${+p.t?` (หักภาชนะ ${p.t}ก.)`:''}</div>`).join(''):''}</td>${two?(isKg(b)?'<td class="box2"></td>':'<td class="box2" style="background:#e9e9e9"></td>'):''}</tr>`).join('')).join('');
+  const body=Object.entries(g).map(([c,a])=>`<tr class="cat"><td colspan=${two?6:5}>${esc(c)}</td></tr>`+a.map(b=>`<tr><td class="no">${++n}</td><td class="cc">${b.code}</td><td>${esc(nm(b.name))}</td><td class="u">${esc(topSplit(uTH(b.unit))[0])}${type!=='req'&&cntTip(b)?`<div class="ph">${esc(cntTip(b))}</div>`:''}</td><td class="box">${b.parts?b.parts.map(p=>`<div class="pt">${esc(ptLbl(p.u))}${+p.t?` (หักภาชนะ ${p.t}ก.)`:''}</div>`).join(''):''}</td>${two?(isKg(b)?'<td class="box2"></td>':'<td class="box2" style="background:#e9e9e9"></td>'):''}</tr>`).join('')).join('');
   const extra=Array.from({length:6},()=>`<tr><td class="no">${++n}</td><td class="cc"></td><td style="height:30px"></td><td class="u"></td><td class="box"></td>${two?'<td class="box2"></td>':''}</tr>`).join('');
   const w=window.open('','_blank');w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet"><style>
   @page{size:A4;margin:10mm}body{font-family:Sarabun,sans-serif;font-size:12px;margin:0}
@@ -582,13 +586,13 @@ function printForm(type,key){
   .hd h1{font-size:18px;margin:0}.fid{font:700 16px monospace;border:2px solid #000;padding:2px 8px}
   .meta{font-size:14px;margin:6px 0 8px}.meta span{display:inline-block;border-bottom:1px solid #000;min-width:140px}
   table{width:100%;border-collapse:collapse}td{border:1px solid #000;padding:3px 5px}tr{page-break-inside:avoid}
-  .cat td{background:#ddd;font-weight:700}.no{width:28px;text-align:center;font-weight:700}.u{width:110px;text-align:center}.ph{font-size:8.5px;line-height:1.15;color:#333;text-align:left}
+  .cat td{background:#ddd;font-weight:700}.no{width:28px;text-align:center;font-weight:700}.u{width:110px;text-align:center}.ph{font-size:9.5px;line-height:1.2;color:#333}
   .box{width:${type==='req'?90:rows.some(b=>b.parts)?(two?180:215):(two?110:130)}px}td.box{height:${type==='req'?'auto':'34px'}}.pt{font-size:9.5px;border-bottom:1px solid #000;height:30px;display:flex;align-items:flex-end;justify-content:flex-end;padding-bottom:1px;color:#333}.pt+.pt{margin-top:2px}.box2{width:100px}.cc{width:78px;font:700 11px monospace;letter-spacing:.3px;text-align:center}.ft{margin-top:10px;font-size:13px}
   </style></head><body><div class="hd"><h1>${title}</h1><div class="fid">${fid}</div></div>
   <div class="meta">วันที่ <span></span> &nbsp; ${type==='req'?'ผู้เบิก':'ผู้นับ'} <span></span></div>
-  ${type!=='req'?'<div style="border:1.5px solid #000;padding:4px 8px;margin:0 0 6px;font-size:11.5px">'+(key==='bar'?'📌 ดูวิธีนับใต้หน่วยทุกบรรทัด · ของที่มี 2 ช่อง ให้เขียนแยกช่อง: <b>ของเต็มเขียนช่องบน</b> · <b>ของที่เปิดแล้วเขียนช่องล่าง</b> (ชั่งเป็นกรัม / นับซองหรือชิ้นที่เหลือ / กะ ครึ่ง = 0.5) · ไม่ต้องหารหรือรวมเอง ระบบคิดให้ · ช่องที่เป็นชิ้น ขวดเต็ม กระป๋อง เขียนจำนวนเต็ม · <b>ของหมด เขียน 0 ทุกช่อง</b> (ไม่ใช่ขีด)</div>':key==='store'?'📌 สโตร์หลังบ้านนับเฉพาะของเต็ม เขียนจำนวนเต็มตามหน่วย (แพ็ค · ถุง · ขวด · กล่อง) · ของที่ชั่งเป็นกิโลเขียนทศนิยมได้ · <b>ของหมด เขียน 0</b> (ไม่ใช่ขีด)</div>':'📌 ดูวิธีนับใต้หน่วยทุกบรรทัด · ช่องที่แบ่งย่อย ให้เขียนแยกช่อง · ของที่เปิดแล้วเขียนทศนิยม เช่น ครึ่ง = 0.5 (2.1 ไม่ได้แปลว่า 2 แพ็คกับ 1 ชิ้น) · <b>ของหมด เขียน 0 ทุกช่อง</b> (ไม่ใช่ขีด) · ช่อง "เศษ (กรัม)" ใส่กรัมที่เหลือจากกิโล</div>'):''}
+  ${type!=='req'?'<div style="border:1.5px solid #000;padding:4px 8px;margin:0 0 6px;font-size:12.5px;line-height:1.5">📌 '+(key==='store'?'① นับเฉพาะของเต็ม เขียนตามหน่วย &nbsp; ② ของชั่ง เขียนเป็นกิโล (1 กก. 250 ก. = 1.25) &nbsp; ③ <b>ของหมด เขียน 0</b> (ไม่ใช่ขีด)':key==='bar'?'① เขียนตัวเลขตามหน่วยในช่อง &nbsp; ② ของที่มี 2 ช่อง: <b>ของเต็มช่องบน · ของเปิดแล้วช่องล่าง</b> &nbsp; ③ <b>ของหมด เขียน 0 ทุกช่อง</b> (ไม่ใช่ขีด)':'① เขียนตัวเลขตามหน่วยในช่อง &nbsp; ② ของเปิดแล้วเขียนทศนิยม (ครึ่ง = 0.5) &nbsp; ③ <b>ของหมด เขียน 0 ทุกช่อง</b> (ไม่ใช่ขีด)'+(two?' &nbsp; ④ ช่อง "เศษ (กรัม)" เขียนกรัมที่เหลือ':''))+'</div>':''}
   <table><tr style="font-weight:700"><td class="no">#</td><td class="cc">รหัส</td><td>รายการ</td><td class="u">หน่วย</td><td class="box">${type==='req'?'จำนวนเบิก':two?'เต็ม (หน่วย)':'จำนวนนับ'}</td>${two?'<td class="box2">เศษ (กรัม)</td>':''}</tr>${body}<tr class="cat"><td colspan=${two?6:5}>นอกรายการ (เขียนชื่อ)</td></tr>${extra}</table>
-  <div class="ft">เขียนเฉพาะตัวเลขในช่อง · ไม่เบิก/ไม่มี เว้นว่าง · ถ่ายรูปให้เห็นทั้งหน้าและรหัส ${fid} มุมขวาบน</div>
+  <div class="ft">${type==='req'?'เขียนเฉพาะตัวเลขในช่อง · ไม่เบิก เว้นว่าง':'เขียนเฉพาะตัวเลขในช่อง · ของหมด เขียน 0'} · ถ่ายรูปให้เห็นทั้งหน้าและรหัส ${fid} มุมขวาบน</div>
   <script>setTimeout(()=>print(),600)<\/script></body></html>`);w.document.close()}
 
 // ---------- IMPORT
