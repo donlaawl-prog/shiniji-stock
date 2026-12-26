@@ -1,4 +1,4 @@
-// Weekly supplier price check: "ask" pushes item list + last prices to supplier groups; "summary" reads replies with Gemini and posts a comparison to summary groups; "par" daily order reminder; "weekly" purchasing report; "countalert" odd-count alert after a count sheet is saved
+// Weekly supplier price check: "ask" pushes item list + last prices to supplier groups; "summary" reads replies with Gemini and posts a comparison to summary groups; "par" daily order reminder; "weekly" purchasing report; "countalert" odd-count alert after a count sheet is saved; "say" one message to one known group
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
@@ -21,6 +21,15 @@ async function push(to: string, text: string | string[]) {
   const msgs = (Array.isArray(text) ? text : [text]).slice(0, 5).map((t) => ({ type: "text", text: t.slice(0, 4900) }));
   const r = await fetch("https://api.line.me/v2/bot/message/push", { method: "POST", headers: { Authorization: `Bearer ${S.LINE_CHANNEL_ACCESS_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ to, messages: msgs }) });
   if (!r.ok) throw new Error("LINE push " + r.status + " " + (await r.text()));
+}
+
+// one message to one known group (st_groups, still joined) — used when Don asks Claude to send an order message
+async function say(groupId: string, text: string) {
+  if (!groupId || !text?.trim()) throw new Error("say: group_id and text required");
+  const gs: any[] = await sb(`st_groups?select=group_id,name,role&group_id=eq.${encodeURIComponent(groupId)}&left_at=is.null`);
+  if (!gs.length) throw new Error("say: unknown or left group");
+  await push(groupId, text.trim());
+  return { sent: true, group: gs[0].name, chars: text.trim().length };
 }
 
 async function ask(groupId?: string) {
@@ -239,6 +248,7 @@ Deno.serve(async (req) => {
     if (!ok && body.token) { const u = await rpc("st_login", { p_pin: body.token }); ok = !!u?.is_admin; }
     if (!ok) return json({ error: "unauthorized" }, 401);
     if (body.mode === "ask") return json({ ok: true, result: await ask(body.group_id) });
+    if (body.mode === "say") return json({ ok: true, result: await say(body.group_id, body.text) });
     if (body.mode === "summary") return json({ ok: true, result: await summary(body.send_to) });
     if (body.mode === "weekly") return json({ ok: true, result: await weekly(body.send_to, body.from, body.to) });
     if (body.mode === "par") return json({ ok: true, result: await par(body.send_to, body.dow) });
